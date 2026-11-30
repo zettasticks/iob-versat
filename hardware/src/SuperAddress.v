@@ -108,6 +108,12 @@ wire [7:0] cases = {iter4Cond,per4Cond,iter3Cond,per3Cond,iter2Cond,per2Cond,ite
 
 reg [ADDR_W-1:0] work;
 
+// Work cannot be higher than WorkSize.
+// WorkSize of 0 means unit works as default (work forced to 0).
+// WorkSize of non 0 and work of 0 means unit is disabled.
+
+wire isWorkDisabled = (workSize_i != 0 && work_i == 0);
+
 assign insideDuty_o = (valid_o && per <= duty_i && !ignore && (work_i == 0 || workSize_i == 0 || work < work_i));
 assign store_o      = (valid_o && per < duty_i  && !ignore);
 
@@ -172,7 +178,7 @@ always @(posedge clk_i,posedge rst_i) begin
       delay_counter <= delay_counter - 1;
       work <= 0;
       if(delay_counter == 1) begin
-         if(isZero) begin
+         if(isZero || isWorkDisabled) begin
             doneAddress <= 1'b1;
          end else begin
             valid_o <= 1'b1;
@@ -180,7 +186,7 @@ always @(posedge clk_i,posedge rst_i) begin
       end
    end else if (valid_o && ready_i) begin
       work <= work + 1;
-      if(work < work_i || work_i == 0 || workSize_i == 0) begin
+      if(work < work_i || workSize_i == 0) begin
          casez(cases)
          8'b???????0: begin
             if (per < duty_i && (!ignore)) begin
