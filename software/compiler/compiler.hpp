@@ -406,6 +406,8 @@ struct COM_Function{
   String returnType;
   Array<ConfigComputation> extraComputations;
   FUDeclaration* mergeDeclarationToActivate;
+  bool debug;
+  bool sim;
 };
 
 // What is the most raw form of storing this stuff?

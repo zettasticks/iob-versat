@@ -349,7 +349,7 @@ SYM_Expr COM_SymbolicFromExpression(COM_Env* env,SP_Node* node){
 
         if(!found){
           Array<SYM_Expr> storedArgs = CopyArray(argsAsExpr,env->arena);
-          String entityName = PushString(env->arena,"VERSAT_COMP_%d",env->compIndex);
+          String entityName = PushString(env->arena,"%.*s_%d",UN(funcName),env->compIndex);
           env->compIndex += 1;
 
           COM_CompNode* node = PushStruct<COM_CompNode>(env->arena);
@@ -1737,6 +1737,8 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
     func->v.returnType = isState ? PushString(out,"%.*s_Struct",UN(func->v.name)) : String("void");
     func->v.extraComputations = comp;
   }
+  func->v.debug = debug;
+  func->v.sim = sim;
   func->v.mergeDeclarationToActivate = mergeDeclarationToActivate;
 
   return func;

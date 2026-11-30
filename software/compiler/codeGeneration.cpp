@@ -2466,27 +2466,13 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
       assignStarter = "accelState";
     }
             
-    // Because of merge, need to generate the config pointer that allow us to access the named members directly.
-#if 0
-    if(isMerge){
-      String stmt = {};
-      if(isState){
-        assignStarter = "state";
-        stmt = PushString(temp,"volatile %.*sState* state = &accelState->%.*s",UN(mergeName),UN(mergeName));
-        if(info.states > 0){
-          c->Statement(stmt);
-        }
-      } else {
-        assignStarter = "config";
-        stmt = PushString(temp,"volatile %.*sConfig* config = &accelConfig->%.*s",UN(mergeName),UN(mergeName));
-        c->Statement(stmt);
-      }
-    }
-#endif
-            
     if(!isState){
       for(ConfigComputation comp : func->extraComputations){
         c->InsertCode(comp.cCode);
+        if(0 && func->debug){
+          String printVar = PushString(temp,"versat_printf(\"  %.*s : %%d\\n\",%.*s)",UN(comp.outputName),UN(comp.outputName));
+          c->Statement(printVar);
+        }
       }
     }
 
