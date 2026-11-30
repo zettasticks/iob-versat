@@ -168,7 +168,7 @@ always @(posedge clk_i,posedge rst_i) begin
       doneAddress   <= 1'b0;
       ignore        <= ignore_first_i;
       if (delay_i == 0) begin
-         if(isZero) begin
+         if(isZero || isWorkDisabled) begin
             doneAddress <= 1'b1;
          end else begin
             valid_o <= 1'b1;
