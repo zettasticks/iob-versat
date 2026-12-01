@@ -2159,6 +2159,7 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
 
           AddressAccess* access = stmt->asAddr.access.access;
 
+#if 0
           for(int i = 0; i < access->loopVars.size; i++){
             AddressAccess* doubleLoop = ConvertAccessTo2External(access,i,temp);
             SYM_Expr max = GetLoopLinearSumTotalSize(doubleLoop->external);
@@ -2172,6 +2173,7 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
 
             *bothList->PushElem() = {maxSize,repr,HIER_GetFullName(stmt->asAddr.unitName,"_",temp)};
           }
+#endif
           {
             AddressAccess* singleLoop = ConvertAccessTo1External(access,temp);
             SYM_Expr max = GetLoopLinearSumTotalSize(singleLoop->external);
