@@ -2156,8 +2156,35 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
         if(stmt->type == COM_StmtType_ADDR_GEN){
           String symRepr = SYM_Repr(stmt->asAddr.maxLoopSize,out);
           String maxSize = PushString(temp,"(1 << %.*s)",UN(symRepr));
-                    
+
           AddressAccess* access = stmt->asAddr.access.access;
+
+          for(int i = 0; i < access->loopVars.size; i++){
+            AddressAccess* doubleLoop = ConvertAccessTo2External(access,i,temp);
+            SYM_Expr max = GetLoopLinearSumTotalSize(doubleLoop->external);
+            for(COM_FuncParam var : func->params){
+              if(var.isDyn){
+                SYM_Expr varSym = SYM_Var(SF("%.*sSpec->value",UN(var.name)));
+                max = SYM_Replace(max,SYM_Var(var.name),varSym);
+              }
+            }
+            String repr = SYM_Repr(max,temp);
+
+            *bothList->PushElem() = {maxSize,repr,HIER_GetFullName(stmt->asAddr.unitName,"_",temp)};
+          }
+          {
+            AddressAccess* singleLoop = ConvertAccessTo1External(access,temp);
+            SYM_Expr max = GetLoopLinearSumTotalSize(singleLoop->external);
+            for(COM_FuncParam var : func->params){
+              if(var.isDyn){
+                SYM_Expr varSym = SYM_Var(SF("%.*sSpec->value",UN(var.name)));
+                max = SYM_Replace(max,SYM_Var(var.name),varSym);
+              }
+            }
+            String repr = SYM_Repr(max,temp);
+
+            *bothList->PushElem() = {maxSize,repr,HIER_GetFullName(stmt->asAddr.unitName,"_",temp)};
+          }
           {
             SYM_Expr maxInternal = GetLoopLinearSumTotalSize(access->internal);
             for(COM_FuncParam var : func->params){
