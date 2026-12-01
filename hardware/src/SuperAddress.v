@@ -1,5 +1,7 @@
 `timescale 1ns / 1ps
 
+// TODO: Need to take another look at this. Also make this more generic so that we can define the amount of loops that we support as a parameter instead of hardcoded like this.
+
 // Unit that computes both databus address and memory address for reading and writing operations.
 // This unit is the source of truth for how the address gen interface generates the addresses for accessing memory.
 
@@ -118,7 +120,7 @@ assign insideDuty_o = (valid_o && per <= duty_i && !ignore && (work_i == 0 || wo
 assign store_o      = (valid_o && per < duty_i  && !ignore);
 
 /* TODO:
-   
+
    The address generation can be decoupled, but it is better if we separate it into individual modules.
    Because we must take into account future iter and per conditions.
    The idea of "runnning one ahead" does not work if we only take into account per. 

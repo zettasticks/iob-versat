@@ -2084,7 +2084,7 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
 
   bool doNotAddDeclNameToGeneratedFunctions = 0;
     
-  // Output user config functions ===============================================
+  // Output user config size functions ==========================================
 #if 1
   {
     CEmitter* c = StartCCode(temp,CCode2);
@@ -2101,12 +2101,6 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
       NOT_POSSIBLE();
     };
         
-    // Generate size function =====================================================
-        
-    //if(true){
-    //for(int mergeIndex = 0; mergeIndex <  info.infos.size; mergeIndex++){
-    //MergePartition part = info.infos[mergeIndex];
-        
     for(COM_FunctionNode* node = decl->funcs; node; node = node->next){
       COM_Function* func = &node->v;
             
@@ -2120,170 +2114,168 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
       // TODO: Only output this if used. Address gen with fixed addresses do not generate this ever.
       once {
         c->Struct("VersatVarSpec");
-      c->Comment("Inputs, fill these with the min/max and the order of the variable");
-      c->Member("int","min");
-      c->Member("int","max");
-      c->Member("int","order");
-      c->Comment("Output: This value is the maximum amount that the variable can be for the amount of memory defined for the accelerator");
-      c->Member("int","value");
-      c->EndStruct();
-    };
-            
-    String fullFunctionName = PushString(temp,"%.*s_%.*s_Size",UN(decl->name),UN(func->name));
-    if(doNotAddDeclNameToGeneratedFunctions){
-      fullFunctionName = PushString(out,"%.*s_Size",UN(func->name));
-    }
+        c->Comment("Inputs, fill these with the min/max and the order of the variable");
+        c->Member("int","min");
+        c->Member("int","max");
+        c->Member("int","order");
+        c->Comment("Output: This value is the maximum amount that the variable can be for the amount of memory defined for the accelerator");
+        c->Member("int","value");
+        c->EndStruct();
+      };
+    
+      String fullFunctionName = PushString(temp,"%.*s_%.*s_Size",UN(decl->name),UN(func->name));
+      if(doNotAddDeclNameToGeneratedFunctions){
+        fullFunctionName = PushString(out,"%.*s_Size",UN(func->name));
+      }
 
-    c->FunctionBlock("static inline int",fullFunctionName);
+      c->FunctionBlock("static inline int",fullFunctionName);
             
-    auto list = PushList<String>(temp);
+      auto list = PushList<String>(temp);
             
-    for(COM_FuncParam param : func->params){
-      if(!param.usedOnLoopExpressions && !param.usedOnExtraComputations){
-        continue;
-      }
+      for(COM_FuncParam param : func->params){
+        if(!param.usedOnLoopExpressions && !param.usedOnExtraComputations){
+          continue;
+        }
                 
-      if(param.isDyn){
-        String varName = PushString(temp,"%.*sSpec",UN(param.name));
-        c->Argument("VersatVarSpec*",varName);
-        *list->PushElem() = varName;
-      } else if(param.type != COM_ArgType_ADDR){
-        c->Argument(ConfigVarTypeToName(param.type),param.name);
+        if(param.isDyn){
+          String varName = PushString(temp,"%.*sSpec",UN(param.name));
+          c->Argument("VersatVarSpec*",varName);
+          *list->PushElem() = varName;
+        } else if(param.type != COM_ArgType_ADDR){
+          c->Argument(ConfigVarTypeToName(param.type),param.name);
+        }
       }
-    }
             
-    auto bothList = PushList<Pair<String,String>>(temp);
+      auto bothList = PushList<Pair<String,String>>(temp);
             
-    for(COM_Stmt* stmt = func->stmts; stmt; stmt = stmt->next){
-      if(stmt->type == COM_StmtType_ADDR_GEN){
-        String symRepr = SYM_Repr(stmt->asAddr.maxLoopSize,out);  //"10";//SYM_Repr(,temp);
-        String maxSize = PushString(temp,"(1 << %.*s)",UN(symRepr));
+      for(COM_Stmt* stmt = func->stmts; stmt; stmt = stmt->next){
+        if(stmt->type == COM_StmtType_ADDR_GEN){
+          String symRepr = SYM_Repr(stmt->asAddr.maxLoopSize,out);
+          String maxSize = PushString(temp,"(1 << %.*s)",UN(symRepr));
                     
-        AddressAccess* access = stmt->asAddr.access.access;
-        SYM_Expr symb = GetLoopLinearSumTotalSize(access->internal);
-                    
-        for(COM_FuncParam var : func->params){
-          if(var.isDyn){
-            SYM_Expr varSym = SYM_Var(SF("%.*sSpec->value",UN(var.name)));
+          AddressAccess* access = stmt->asAddr.access.access;
+          {
+            SYM_Expr maxInternal = GetLoopLinearSumTotalSize(access->internal);
+            for(COM_FuncParam var : func->params){
+              if(var.isDyn){
+                SYM_Expr varSym = SYM_Var(SF("%.*sSpec->value",UN(var.name)));
                             
-            symb = SYM_Replace(symb,SYM_Var(var.name),varSym);
+                maxInternal = SYM_Replace(maxInternal,SYM_Var(var.name),varSym);
+              }
+            }
+            String repr = SYM_Repr(maxInternal,temp);
+                    
+            *bothList->PushElem() = {maxSize,repr};
+          }
+          {
+            SYM_Expr maxExternal = GetLoopLinearSumTotalSize(access->external);
+            for(COM_FuncParam var : func->params){
+              if(var.isDyn){
+                SYM_Expr varSym = SYM_Var(SF("%.*sSpec->value",UN(var.name)));
+                            
+                maxExternal = SYM_Replace(maxExternal,SYM_Var(var.name),varSym);
+              }
+            }
+            String repr = SYM_Repr(maxExternal,temp);
+                    
+            *bothList->PushElem() = {maxSize,repr};
           }
         }
-                    
-        String repr = SYM_Repr(symb,temp);
-                    
-        *bothList->PushElem() = {maxSize,repr};
       }
-    }
             
-    auto d = StartString(temp);
-    for(COM_FuncParam var : func->params){
-      if(var.isDyn){
-        d->PushString("    int %.*s = %.*sSpec->value;\n",UN(var.name),UN(var.name));
+      auto d = StartString(temp);
+      for(COM_FuncParam var : func->params){
+        if(var.isDyn){
+          d->PushString("    int %.*s = %.*sSpec->value;\n",UN(var.name),UN(var.name));
+        }
       }
+      auto specToVar = PushString(temp,d);
+            
+      auto f = StartString(temp);
+      for(ConfigComputation comp : func->extraComputations){
+        f->PushString("    ");
+        Repr(comp.cCode,f,false);
+        f->PushString("\n");
+      }
+      String computations = PushString(temp,f);
+            
+      String varDeclareList = JoinStrings(list,",",temp);
+      String varDeclare = PushString(temp,"{%.*s}",UN(varDeclareList));
+
+      c->VarDeclare("VersatVarSpec*","buffer[]",varDeclare);
+
+      auto b = StartString(temp);
+      for(Pair<String,String> p : bothList){
+        b->PushString(R"FOO(
+  bytesUsed = VERSAT_MAX(bytesUsed,(%.*s) * sizeof(int) * 2);
+  if(((%.*s) / (sizeof(int) * 2)) < (%.*s)){
+    buffer[_VERSAT_index]->value -= 1;
+    _VERSAT_index += 1;
+    continue;    
+  }
+                       )FOO",UN(p.second),UN(p.first),UN(p.second));
+      }
+      String allStuff = PushString(temp,b);
+
+      String tmpl = R"FOO(
+  for(int i = 0; i < VERSAT_ARRAY_SIZE(buffer); i++){
+    for(int j = i + 1; j < VERSAT_ARRAY_SIZE(buffer); j++){
+      if(buffer[i]->order > buffer[j]->order){
+        VersatVarSpec* temp = buffer[i];
+        buffer[i] = buffer[j];
+        buffer[j] = temp;
+      } 
     }
-    auto specToVar = PushString(temp,d);
-            
-    auto f = StartString(temp);
-    for(ConfigComputation comp : func->extraComputations){
-      f->PushString("    ");
-      Repr(comp.cCode,f,false);
-      f->PushString("\n");
+  }
+        
+  for(int i = 0; i < VERSAT_ARRAY_SIZE(buffer); i++){
+    buffer[i]->value = buffer[i]->min;
+  }
+        
+  int _VERSAT_index = 0;
+  int _VERSAT_totalSize = sizeof(int); // Assume that at worst we perform one single transfer. 
+  while(_VERSAT_index < VERSAT_ARRAY_SIZE(buffer)){
+    if(buffer[_VERSAT_index]->value >= buffer[_VERSAT_index]->max){
+      _VERSAT_index += 1;
+      continue;    
     }
-    String computations = PushString(temp,f);
-            
-    String varDeclareList = JoinStrings(list,",",temp);
-    String varDeclare = PushString(temp,"{%.*s}",UN(varDeclareList));
-            
-    c->VarDeclare("VersatVarSpec*","buffer[]",varDeclare);
-            
-    auto b = StartString(temp);
-    for(Pair<String,String> p : bothList){
-      b->PushString(R"FOO(
-                            bytesUsed = VERSAT_MAX(bytesUsed,(%.*s) * sizeof(int) * 2);
-                            if(((%.*s) / (sizeof(int) * 2)) < (%.*s)){
-                              buffer[_VERSAT_index]->value -= 1;
-                              _VERSAT_index += 1;
-                              continue;    
-                            }
-                     )FOO",UN(p.second),UN(p.first),UN(p.second));
-    }
-    String allStuff = PushString(temp,b);
-            
-    String tmpl = R"FOO(
-          for(int i = 0; i < VERSAT_ARRAY_SIZE(buffer); i++){
-            for(int j = i + 1; j < VERSAT_ARRAY_SIZE(buffer); j++){
-              if(buffer[i]->order > buffer[j]->order){
-                VersatVarSpec* temp = buffer[i];
-                buffer[i] = buffer[j];
-                buffer[j] = temp;
-              } 
-            }
-          }
         
-          for(int i = 0; i < VERSAT_ARRAY_SIZE(buffer); i++){
-            buffer[i]->value = buffer[i]->min;
-          }
+    buffer[_VERSAT_index]->value += 1;
         
-          int _VERSAT_index = 0;
-          int _VERSAT_totalSize = sizeof(int); // Assume that at worst we perform one single transfer. 
-          while(_VERSAT_index < VERSAT_ARRAY_SIZE(buffer)){
-            if(buffer[_VERSAT_index]->value >= buffer[_VERSAT_index]->max){
-              _VERSAT_index += 1;
-              continue;    
-            }
+    int bytesUsed = 0;
         
-            buffer[_VERSAT_index]->value += 1;
+    @{specToVar}
         
-            int bytesUsed = 0;
+    @{computations}
         
-        @{specToVar}
+    // NOTE: Pingpong cuts the usable memory in half. The reason for the '*2' logic
+    @{allStuff}
         
-        @{computations}
-        
-            // NOTE: Pingpong cuts the usable memory in half. The reason for the '*2' logic
-            @{allStuff}
-        
-            _VERSAT_totalSize = bytesUsed;
-          }
-                   )FOO";
+    _VERSAT_totalSize = bytesUsed;
+  }
+                     )FOO";
             
-    TE_PushScope();
+      TE_PushScope();
             
-    TE_SetString("allStuff",allStuff);
-    TE_SetString("specToVar",specToVar);
-    TE_SetString("computations",computations);
+      TE_SetString("allStuff",allStuff);
+      TE_SetString("specToVar",specToVar);
+      TE_SetString("computations",computations);
             
-    String inst = TE_ProcessTemplate(temp,tmpl);
+      String inst = TE_ProcessTemplate(temp,tmpl);
             
-    TE_PopScope();
+      TE_PopScope();
             
-    c->RawLine(inst);
+      c->RawLine(inst);
             
-    c->Return("_VERSAT_totalSize");
+      c->Return("_VERSAT_totalSize");
             
-    c->EndBlock();
+      c->EndBlock();
   }
         
         
         
         
         
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-  //for(MergePartition part : info.infos){
         
   String mergeName = {}; //part.name;
         
@@ -2638,7 +2630,7 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
     c->EndBlock();
   }
   //}
-        
+
   String content = PushASTRepr(c,temp);
   TE_SetString("userConfigFunctions",content);
   }

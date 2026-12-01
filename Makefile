@@ -15,6 +15,8 @@ VERSAT_COMMON_FLAGS += -Wno-unused-variable -Wno-unused-but-set-variable
 VERSAT_COMMON_FLAGS += -Wno-char-subscripts -Wno-switch-enum -Wno-switch -Wno-unused-function
 VERSAT_COMMON_FLAGS += -Werror=enum-compare -Werror=return-type 
 
+VERSAT_DEBUG_FLAG := -g
+
 # Enable address sanitizer, useful for catching incorrect arena usage.
 # NOTE: disable ASLR or we are gonna keep having random segfaults.
 #       You can disable it temporarily (until reboot) by running the command:
@@ -65,7 +67,7 @@ VERSAT_COMPILER_OBJS := $(patsubst $(VERSAT_COMPILER_DIR)/%.cpp,$(BUILD_DIR)/%.o
 CPP_OBJ := $(VERSAT_COMMON_OBJS)
 CPP_OBJ += $(VERSAT_COMPILER_OBJS)
 
-COMPILE_OBJ  = g++ -DPC -g -rdynamic -std=c++17 $(VERSAT_COMMON_FLAGS) -DVERSAT_DEBUG -c -o $@ $< -DROOT_PATH=\"$(abspath $(VERSAT_DIR))\" $(VERSAT_COMMON_INCLUDE) $(VERSAT_INCLUDE)
+COMPILE_OBJ  = g++ -DPC $(VERSAT_DEBUG_FLAG) -rdynamic -std=c++17 $(VERSAT_COMMON_FLAGS) -DVERSAT_DEBUG -c -o $@ $< -DROOT_PATH=\"$(abspath $(VERSAT_DIR))\" $(VERSAT_COMMON_INCLUDE) $(VERSAT_INCLUDE)
 
 # Common objects (used by Versat and tools)
 $(BUILD_DIR)/%.o : $(VERSAT_COMMON_DIR)/%.cpp $(VERSAT_COMMON_HEADERS)
@@ -80,19 +82,19 @@ $(BUILD_DIR)/%.o : $(VERSAT_COMPILER_DIR)/%.cpp $(VERSAT_ALL_HEADERS)
 
 # Tools
 $(HASH): $(VERSAT_TOOLS_DIR)/calculateHash.cpp $(VERSAT_COMMON_TOOLS_OBJS) $(VERSAT_COMMON_HEADERS)
-	g++ -g -DPC -std=c++17 $(VERSAT_COMMON_FLAGS) -DVERSAT_DEBUG -o $@ $< -DROOT_PATH=\"$(abspath $(VERSAT_DIR))\" $(VERSAT_COMMON_INCLUDE) $(VERSAT_COMMON_TOOLS_OBJS) -lbfd
+	g++ $(VERSAT_DEBUG_FLAG) -DPC -std=c++17 $(VERSAT_COMMON_FLAGS) -DVERSAT_DEBUG -o $@ $< -DROOT_PATH=\"$(abspath $(VERSAT_DIR))\" $(VERSAT_COMMON_INCLUDE) $(VERSAT_COMMON_TOOLS_OBJS) -lbfd
 
 $(META): $(VERSAT_TOOLS_DIR)/meta.cpp
-	g++ -g -DPC -std=c++17 -o $@ $<
+	g++ $(VERSAT_DEBUG_FLAG) -DPC -std=c++17 -o $@ $<
 
 # Versat
 $(VERSAT_DIR)/versat: $(CPP_OBJ) $(VERSAT_ALL_HEADERS)
-	g++ -g -std=c++17 $(VERSAT_COMMON_FLAGS) -DVERSAT_DEBUG -DVERSAT_DIR="$(VERSAT_DIR)" -rdynamic -DROOT_PATH=\"$(abspath $(VERSAT_DIR))\" -o $@ $(CPP_OBJ) $(VERSAT_INCLUDE) -lstdc++ -lm -lgcc -lc -pthread -ldl -lbfd
+	g++ $(VERSAT_DEBUG_FLAG) -std=c++17 $(VERSAT_COMMON_FLAGS) -DVERSAT_DEBUG -DVERSAT_DIR="$(VERSAT_DIR)" -rdynamic -DROOT_PATH=\"$(abspath $(VERSAT_DIR))\" -o $@ $(CPP_OBJ) $(VERSAT_INCLUDE) -lstdc++ -lm -lgcc -lc -pthread -ldl -lbfd
 
 versat: $(VERSAT_DIR)/versat $(HASH)
 
 fresh-compile:
-	clang -g -fno-threadsafe-statics -std=c++17 -o versat $(wildcard ./software/common/*.cpp) $(wildcard ./software/compiler/*.cpp) -DVERSAT_DEBUG -DROOT_PATH=\"$(abspath $(VERSAT_DIR))\" $(VERSAT_INCLUDE) -lstdc++ -lm -lgcc -lc -ldl -lbfd
+	clang $(VERSAT_DEBUG_FLAG) -fno-threadsafe-statics -std=c++17 -o versat $(wildcard ./software/common/*.cpp) $(wildcard ./software/compiler/*.cpp) -DVERSAT_DEBUG -DROOT_PATH=\"$(abspath $(VERSAT_DIR))\" $(VERSAT_INCLUDE) -lstdc++ -lm -lgcc -lc -ldl -lbfd
 
 meta-data: $(META)
 	$(META) $(VERSAT_SW_DIR)/compiler

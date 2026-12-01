@@ -641,7 +641,6 @@ CodeNode* EmitStatements(AccessAndType access,Arena* out,InstantiateOptions opti
       
       CodeNode* comment = PushStruct<CodeNode>(out);
       comment->type = CodeNodeType_COMMENT;
-      //comment->name = "Double loop";
       comment->name = PushRepr(out,doubleLoop);
 
       LL_Append(chainStart,ptr,next,comment);
@@ -666,7 +665,6 @@ CodeNode* EmitStatements(AccessAndType access,Arena* out,InstantiateOptions opti
       CodeNode* comment = PushStruct<CodeNode>(out);
       comment->type = CodeNodeType_COMMENT;
       comment->name = PushRepr(out,singleLoop);
-      //comment->name = "Single loop";
 
       LL_Append(chainStart,ptr,next,comment);
 
