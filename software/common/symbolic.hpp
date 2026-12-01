@@ -45,6 +45,7 @@ enum SYM_CompType{
   SYM_CompType_LT,
   SYM_CompType_LE
 };
+C_STYLE_ENUM(SYM_CompType)
 
 struct SYM_Node;
 struct SYM_Expr{
@@ -209,6 +210,8 @@ SYM_EvaluateResult SYM_ConstantEvaluate(SYM_Expr in,Array<SYM_Pair> varValues = 
 // ======================================
 // Implementation helpers
 
+SYM_Expr GetOrAllocateAll(SYM_Type type,SYM_CompType compType,SYM_Func funcType,String name,int literal,SYM_Expr top,SYM_Expr bottom);
+
 SYM_Expr GetOrAllocateOp(SYM_Type type,SYM_Expr topIn,SYM_Expr bottomIn);
 SYM_Expr GetOrAllocateFunc(SYM_Func funcType,SYM_Expr first,SYM_Expr second);
 SYM_Expr GetOrAllocateVariable(String name);
@@ -217,6 +220,7 @@ SYM_Expr GetOrAllocateLiteral(int input);
 int LiteralValue(SYM_Expr in);
 bool IsLiteral(SYM_Expr in);
 
+SYM_Expr CondNegate(SYM_Expr in,bool negate);
 SYM_Expr Abs(SYM_Expr in);
 int Compare(SYM_Expr left,SYM_Expr right);
 bool LessThan(SYM_Expr left,SYM_Expr right);

@@ -395,163 +395,33 @@ Array<SYM_Expr> GetChildrenOfSum(SYM_Expr top,Arena* out){
   return res;
 }
 
-SYM_Expr GetOrAllocateLiteral(int input){
-  int literal = input;
+SYM_Expr GetOrAllocateAll(SYM_Type type,SYM_CompType compType,SYM_Func funcType,String name,int literal,SYM_Expr top,SYM_Expr bottom){
+  bool isCommutative = (type == SYM_Type_SUM || type == SYM_Type_MUL);
+  if(isCommutative && GreaterThan(top,bottom)){
+    SWAP(top,bottom);
+  }
   
   bool negative = false;
   if(literal < 0){
     literal = -literal;
     negative = true;
   }    
-
-  int hash = literal % 1024;
-
-  SYM_Node* ptr = SYM_State.hashTable[hash];
-  SYM_Node* previous = ptr;
-
-  SYM_Node* res = nullptr;
-  for(; ptr; previous = ptr,ptr = ptr->hashNext){
-    if(ptr->type == SYM_Type_LITERAL && LiteralValue(ptr) == literal){
-      res = ptr;
-      break;
-    }
-  }
-
-  if(!res){
-    res = PushStruct<SYM_Node>(SYM_State.arena);
-    res->type = SYM_Type_LITERAL;
-    res->literal = literal;
-
-    if(previous){
-      previous->hashNext = res;
-    } else {
-      SYM_State.hashTable[hash] = res;
-    }
-  }
   
-  SYM_Expr result = {res};
-
-  if(negative){
-    result = Negate(result);
-  }
-
-  return result;
-}
-
-SYM_Expr GetOrAllocateVariable(String name){
-  u64 hash = Hash(name) % 1024;
-
-  SYM_Node* ptr = SYM_State.hashTable[hash];
-  SYM_Node* previous = ptr;
-
-  SYM_Node* res = nullptr;
-  for(; ptr; previous = ptr,ptr = ptr->hashNext){
-    if(ptr->type == SYM_Type_VARIABLE && ptr->name == name){
-      res = ptr;
-      break;
-    }
-  }
-
-  if(!res){
-    res = PushStruct<SYM_Node>(SYM_State.arena);
-    res->type = SYM_Type_VARIABLE;
-    res->name = PushString(SYM_State.arena,name);
-
-    if(previous){
-      previous->hashNext = res;
-    } else {
-      SYM_State.hashTable[hash] = res;
-    }
-  }
+  u64 hash = (literal + Hash(name) + ((int) funcType) + ((int) compType) + Hash(top) + Hash(bottom)) % 1024;
   
-  SYM_Expr result = {res};
-
-  return result;
-}
-
-SYM_Expr GetOrAllocateFunc(SYM_Func funcType,SYM_Expr first,SYM_Expr second){
-  u64 hash = (((int) funcType) + Hash(first) + Hash(second)) % 1024;
-
   SYM_Node* ptr = SYM_State.hashTable[hash];
   SYM_Node* previous = ptr;
-
   SYM_Node* res = nullptr;
   for(; ptr; previous = ptr,ptr = ptr->hashNext){
-    if(ptr->type == SYM_Type_VARIABLE && ptr->funcType == funcType){
-      res = ptr;
-      break;
-    }
-  }
-
-  if(!res){
-    res = PushStruct<SYM_Node>(SYM_State.arena);
-    res->type = SYM_Type_FUNC;
-    res->funcType = funcType;
-    res->first = first;
-    res->second = second;
-    res->name = SYM_Func_To_Name[funcType];
-
-    if(previous){
-      previous->hashNext = res;
-    } else {
-      SYM_State.hashTable[hash] = res;
-    }
-  }
-  
-  SYM_Expr result = {res};
-
-  return result;
-}
-
-SYM_Expr GetOrAllocateComp(SYM_CompType compType,SYM_Expr first,SYM_Expr second){
-  u64 hash = (((int) compType) + Hash(first)+Hash(second)) % 1024;
-
-  SYM_Node* ptr = SYM_State.hashTable[hash];
-  SYM_Node* previous = ptr;
-
-  SYM_Node* res = nullptr;
-  for(; ptr; previous = ptr,ptr = ptr->hashNext){
-    if(ptr->type == SYM_Type_COMP && ptr->compType == compType && SYM_Equal(ptr->first,first) && SYM_Equal(ptr->second,second)){
-      res = ptr;
-      break;
-    }
-  }
-
-  if(!res){
-    res = PushStruct<SYM_Node>(SYM_State.arena);
-    res->type = SYM_Type_COMP;
-    res->compType = compType;
-    res->top = first;
-    res->bottom = second;
-
-    if(previous){
-      previous->hashNext = res;
-    } else {
-      SYM_State.hashTable[hash] = res;
-    }
-  }
-  
-  SYM_Expr result = {res};
-
-  return result;
-}
-
-
-SYM_Expr GetOrAllocateOp(SYM_Type type,SYM_Expr top,SYM_Expr bottom){
-  bool isCommutative = (type == SYM_Type_SUM || type == SYM_Type_MUL);
-
-  if(isCommutative && GreaterThan(top,bottom)){
-    SWAP(top,bottom);
-  }
-
-  u64 hash = (Hash(top)+Hash(bottom)) % 1024;
-
-  SYM_Node* ptr = SYM_State.hashTable[hash];
-  SYM_Node* previous = ptr;
-
-  SYM_Node* res = nullptr;
-  for(; ptr; previous = ptr,ptr = ptr->hashNext){
-    if(ptr->type == type && SYM_Equal(ptr->top,top) && SYM_Equal(ptr->bottom,bottom)){
+    bool equal = ((ptr->type == type)
+                  && (ptr->compType == compType)
+                  && (ptr->funcType == funcType)
+                  && (ptr->name == name)
+                  && (ptr->literal == literal)
+                  && (SYM_Equal(ptr->top,top))
+                  && (SYM_Equal(ptr->bottom,bottom)));
+    
+    if(equal){
       res = ptr;
       break;
     }
@@ -560,6 +430,10 @@ SYM_Expr GetOrAllocateOp(SYM_Type type,SYM_Expr top,SYM_Expr bottom){
   if(!res){
     res = PushStruct<SYM_Node>(SYM_State.arena);
     res->type = type;
+    res->compType = compType;
+    res->funcType = funcType;
+    res->name = PushString(SYM_State.arena,name);
+    res->literal = literal;
     res->top = top;
     res->bottom = bottom;
 
@@ -571,8 +445,37 @@ SYM_Expr GetOrAllocateOp(SYM_Type type,SYM_Expr top,SYM_Expr bottom){
   }
   
   SYM_Expr result = {res};
+  if(negative){
+    result = Negate(result);
+  }
 
   return result;
+}
+
+SYM_Expr GetOrAllocateLiteral(int input){
+  SYM_Expr res = GetOrAllocateAll(SYM_Type_LITERAL,SYM_CompType_NIL,SYM_Func_NIL,{},input,SYM_Nil,SYM_Nil);
+  return res;
+}
+
+SYM_Expr GetOrAllocateVariable(String name){
+  SYM_Expr res = GetOrAllocateAll(SYM_Type_VARIABLE,SYM_CompType_NIL,SYM_Func_NIL,name,0,SYM_Nil,SYM_Nil);
+  return res;
+}
+
+SYM_Expr GetOrAllocateFunc(SYM_Func funcType,SYM_Expr first,SYM_Expr second){
+  String name = SYM_Func_To_Name[funcType];
+  SYM_Expr res = GetOrAllocateAll(SYM_Type_FUNC,SYM_CompType_NIL,funcType,name,0,first,second);
+  return res;
+}
+
+SYM_Expr GetOrAllocateComp(SYM_CompType compType,SYM_Expr first,SYM_Expr second){
+  SYM_Expr res = GetOrAllocateAll(SYM_Type_COMP,compType,SYM_Func_NIL,{},0,first,second);
+  return res;
+}
+
+SYM_Expr GetOrAllocateOp(SYM_Type type,SYM_Expr first,SYM_Expr second){
+  SYM_Expr res = GetOrAllocateAll(type,SYM_CompType_NIL,SYM_Func_NIL,{},0,first,second);
+  return res;
 }
 
 int Compare(SYM_Expr left,SYM_Expr right){
@@ -1468,18 +1371,27 @@ void SYM_Repr(StringBuilder* b,SYM_Expr expr){
     bool negate = IsNegative(top.node);
     SYM_Node* node = GetPointer(top.node);
 
-    // No need to put a negate for sum since 
+    // No need to put a negate for sum
+#if 0
     if(negate && (GetType(node) != SYM_Type_SUM)){
+      printf("AKJBNDS\n");
       b->PushString("-");
     }
+#else
+    if(negate){
+      b->PushString("-");
+    }
+#endif
 
     int bindingStrength = TypeToBindingStrength(GetType(node));
     bool bind = (parentBindingStrength > bindingStrength) || negate;
+    bind = 1;
 
     FULL_SWITCH(GetType(node)){
     case SYM_Type_NIL: b->PushString("(NIL)"); break;
     case SYM_Type_LITERAL: b->PushString("%d",LiteralValue(node)); break;
     case SYM_Type_VARIABLE: b->PushString(node->name); break;
+
     case SYM_Type_MUL:
     case SYM_Type_AND:
     case SYM_Type_OR:
@@ -1492,9 +1404,11 @@ void SYM_Repr(StringBuilder* b,SYM_Expr expr){
       case SYM_Type_SUM:{
         op = "+";
         
+#if 0
         if(negate){
           op = "-";
         }
+#endif
       } break;
       case SYM_Type_AND: op = "&&"; break;
       case SYM_Type_OR: op = "||"; break;

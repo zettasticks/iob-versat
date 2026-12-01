@@ -452,7 +452,6 @@ String GEN_OutputCircuitSource(FUDeclaration* module,Arena* out){
       addrExpr = SYM_Max(addrExpr,expr);
     }
         
-    // MARK
     m->Input("addr",addrExpr);
     m->Input("wstrb",SYM_DataStrobeW);
     m->Input("wdata",SYM_DataW);
@@ -2146,7 +2145,12 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
         }
       }
             
-      auto bothList = PushList<Pair<String,String>>(temp);
+      struct MemInfo{
+        String maxSizeRepr;
+        String sizeCalcRepr;
+        String unitName;
+      };
+      auto bothList = PushList<MemInfo>(temp);
             
       for(COM_Stmt* stmt = func->stmts; stmt; stmt = stmt->next){
         if(stmt->type == COM_StmtType_ADDR_GEN){
@@ -2159,26 +2163,24 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
             for(COM_FuncParam var : func->params){
               if(var.isDyn){
                 SYM_Expr varSym = SYM_Var(SF("%.*sSpec->value",UN(var.name)));
-                            
                 maxInternal = SYM_Replace(maxInternal,SYM_Var(var.name),varSym);
               }
             }
             String repr = SYM_Repr(maxInternal,temp);
                     
-            *bothList->PushElem() = {maxSize,repr};
+            *bothList->PushElem() = {maxSize,repr,HIER_GetFullName(stmt->asAddr.unitName,"_",temp)};
           }
           {
             SYM_Expr maxExternal = GetLoopLinearSumTotalSize(access->external);
             for(COM_FuncParam var : func->params){
               if(var.isDyn){
                 SYM_Expr varSym = SYM_Var(SF("%.*sSpec->value",UN(var.name)));
-                            
                 maxExternal = SYM_Replace(maxExternal,SYM_Var(var.name),varSym);
               }
             }
             String repr = SYM_Repr(maxExternal,temp);
                     
-            *bothList->PushElem() = {maxSize,repr};
+            *bothList->PushElem() = {maxSize,repr,HIER_GetFullName(stmt->asAddr.unitName,"_",temp)};
           }
         }
       }
@@ -2205,15 +2207,16 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
       c->VarDeclare("VersatVarSpec*","buffer[]",varDeclare);
 
       auto b = StartString(temp);
-      for(Pair<String,String> p : bothList){
+      for(MemInfo p : bothList){
         b->PushString(R"FOO(
+  // %.*s
   bytesUsed = VERSAT_MAX(bytesUsed,(%.*s) * sizeof(int) * 2);
   if(((%.*s) / (sizeof(int) * 2)) < (%.*s)){
     buffer[_VERSAT_index]->value -= 1;
     _VERSAT_index += 1;
-    continue;    
+    continue;
   }
-                       )FOO",UN(p.second),UN(p.first),UN(p.second));
+)FOO",UN(p.unitName),UN(p.sizeCalcRepr),UN(p.maxSizeRepr),UN(p.sizeCalcRepr));
       }
       String allStuff = PushString(temp,b);
 
@@ -2224,36 +2227,36 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
         VersatVarSpec* temp = buffer[i];
         buffer[i] = buffer[j];
         buffer[j] = temp;
-      } 
+      }
     }
   }
-        
+
   for(int i = 0; i < VERSAT_ARRAY_SIZE(buffer); i++){
     buffer[i]->value = buffer[i]->min;
   }
-        
+
   int _VERSAT_index = 0;
-  int _VERSAT_totalSize = sizeof(int); // Assume that at worst we perform one single transfer. 
+  int _VERSAT_totalSize = sizeof(int); // Assume that at worst we perform one single transfer.
   while(_VERSAT_index < VERSAT_ARRAY_SIZE(buffer)){
     if(buffer[_VERSAT_index]->value >= buffer[_VERSAT_index]->max){
       _VERSAT_index += 1;
-      continue;    
+      continue;
     }
-        
+
     buffer[_VERSAT_index]->value += 1;
-        
+
     int bytesUsed = 0;
-        
+
     @{specToVar}
-        
+
     @{computations}
-        
+
     // NOTE: Pingpong cuts the usable memory in half. The reason for the '*2' logic
     @{allStuff}
-        
+
     _VERSAT_totalSize = bytesUsed;
   }
-                     )FOO";
+)FOO";
             
       TE_PushScope();
             
@@ -2468,6 +2471,14 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
       }
     }
 
+    // MARK
+    DEBUG_BREAK();
+    Simplifier simpleInst = {};
+    Simplifier* simple = &simpleInst;
+    FREE_ARENA(simplifierArena);
+    simpleInst.arena = simplifierArena;
+    simpleInst.map = PushTrieMap<SYM_Expr,Simpler>(simplifierArena);
+
     FULL_SWITCH(func->type){
     case COM_FunctionType_NIL:{
       Assert(false);
@@ -2606,18 +2617,17 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
             }
             }
           };
-                                
+
           InstantiateOptions options = {};
           options.type = inst.type;
           options.extVarName = stmt->asAddr.addrVarName;
           options.memPort = access.port;
           options.dir = access.dir;
-                                
-          CodeNode* top = EmitStatements(access,temp,options);
+
+          CodeNode* top = EmitStatements(access,simple,temp,options);
           Recurse(Recurse,top);
-                                
+
           c->RawLine("}");
-                                
         } break;
         case COM_StmtType_MEM_COPY: {
           NOT_POSSIBLE("Cannot have mem copy statements in config functions");
@@ -2626,7 +2636,7 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
       }
     } break;
   }
-            
+
     c->EndBlock();
   }
   //}

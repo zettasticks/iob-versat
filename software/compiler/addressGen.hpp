@@ -116,6 +116,19 @@ struct InstantiateOptions{
   Direction dir;
 };
 
+struct Simpler{
+  String name;
+  SYM_Expr actualExpr; // Always positive.
+};
+
+struct Simplifier{
+  Arena* arena;
+  int lastNameIndex;
+  TrieMap<SYM_Expr,Simpler>* map;
+};
+
+SYM_Expr GetSimpler(Simplifier* sim,SYM_Expr expr);
+
 #if 1
 
 // ======================================
@@ -139,7 +152,7 @@ AddressAccess* ReplaceVariables(AddressAccess* in,TrieMap<String,SYM_Expr>* varR
 // ======================================
 // Emission
 
-CodeNode* EmitStatements(AccessAndType access,Arena* out,InstantiateOptions options);
+CodeNode* EmitStatements(AccessAndType access,Simplifier* simple,Arena* out,InstantiateOptions options);
 
 // Helpers ====================================================================
 

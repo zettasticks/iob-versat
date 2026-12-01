@@ -595,7 +595,7 @@ CodeNode* PushCodeNode(Arena* out,CodeNodeType type,String name,SYM_Expr expr){
   return node;
 }
 
-CodeNode* EmitStatements(AccessAndType access,Arena* out,InstantiateOptions options){
+CodeNode* EmitStatements(AccessAndType access,Simplifier* simple,Arena* out,InstantiateOptions options){
   TEMP_REGION(temp,out);
 
   Assert(options.type != AddressGenType_NIL);
@@ -603,7 +603,7 @@ CodeNode* EmitStatements(AccessAndType access,Arena* out,InstantiateOptions opti
   AddressAccess* initial = access.access;
   int maxLoops = access.inst.loopsSupported;
 
-  auto EmitDoubleOrSingleLoopCode = [maxLoops,options,out](int loopIndex,AddressAccess* access) -> CodeNode*{
+  auto EmitDoubleOrSingleLoopCode = [simple,maxLoops,options,out](int loopIndex,AddressAccess* access) -> CodeNode*{
     TEMP_REGION(temp,out);
 
     AddressAccess* doubleLoop = ConvertAccessTo2External(access,loopIndex,temp);
@@ -638,19 +638,20 @@ CodeNode* EmitStatements(AccessAndType access,Arena* out,InstantiateOptions opti
     {
       CodeNode* chainStart = nullptr;
       CodeNode* ptr = nullptr;
-      
+
+#if 0      
       CodeNode* comment = PushStruct<CodeNode>(out);
       comment->type = CodeNodeType_COMMENT;
       comment->name = PushRepr(out,doubleLoop);
-
       LL_Append(chainStart,ptr,next,comment);
+#endif
 
       for(Pair<String,SYM_Expr> p : paramsDouble){
         CodeNode* newNode = PushStruct<CodeNode>(out);
 
         newNode->type = CodeNodeType_ASSIGN;
         newNode->name = PushString(out,p.first);
-        newNode->expr = p.second;
+        newNode->expr = p.second; //GetSimpler(simple,p.second);
 
         LL_Append(chainStart,ptr,next,newNode);
       }
@@ -662,18 +663,19 @@ CodeNode* EmitStatements(AccessAndType access,Arena* out,InstantiateOptions opti
       CodeNode* chainStart = nullptr;
       CodeNode* ptr = nullptr;
 
+#if 0
       CodeNode* comment = PushStruct<CodeNode>(out);
       comment->type = CodeNodeType_COMMENT;
       comment->name = PushRepr(out,singleLoop);
-
       LL_Append(chainStart,ptr,next,comment);
+#endif
 
       for(Pair<String,SYM_Expr> p : paramsSingle){
         CodeNode* newNode = PushStruct<CodeNode>(out);
 
         newNode->type = CodeNodeType_ASSIGN;
         newNode->name = PushString(out,p.first);
-        newNode->expr = p.second;
+        newNode->expr = p.second; //GetSimpler(simple,p.second);
 
         LL_Append(chainStart,ptr,next,newNode);
       }
@@ -927,3 +929,42 @@ CodeNode* EmitStatements(AccessAndType access,Arena* out,InstantiateOptions opti
 }
 
 #endif
+
+SYM_Expr GetSimpler(Simplifier* sim,SYM_Expr expr){
+  SYM_Node* node = GetPointer(expr);
+  bool negative = IsNegative(expr);
+
+  if(node->type == SYM_Type_LITERAL ||
+     node->type == SYM_Type_VARIABLE ||
+     node->type == SYM_Type_FUNC){
+    return expr;
+  }
+
+  if(IsNil(expr)){
+    return expr;
+  }
+
+  SYM_Expr res = SYM_Nil;
+
+  GetOrAllocateResult<Simpler> alreadyExists = sim->map->GetOrAllocate({node});
+
+  if(alreadyExists.alreadyExisted){
+    res = SYM_Var(alreadyExists.data->name);
+  } else {
+    String name = PushString(sim->arena,"temp_%d",sim->lastNameIndex++);
+
+    SYM_Expr top = GetSimpler(sim,node->first);
+    SYM_Expr bottom = GetSimpler(sim,node->second);
+
+    SYM_Expr simpler = GetOrAllocateAll(node->type,node->compType,node->funcType,node->name,node->literal,top,bottom);
+
+    Simpler* saved = alreadyExists.data;
+    saved->name = name;
+    saved->actualExpr = simpler;
+
+    res = SYM_Var(name);
+  }
+
+  return CondNegate(res,negative);
+}
+
