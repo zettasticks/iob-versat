@@ -2173,7 +2173,6 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
 
             *bothList->PushElem() = {maxSize,repr,HIER_GetFullName(stmt->asAddr.unitName,"_",temp)};
           }
-#endif
           {
             AddressAccess* singleLoop = ConvertAccessTo1External(access,temp);
             SYM_Expr max = GetLoopLinearSumTotalSize(singleLoop->external);
@@ -2187,6 +2186,7 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
 
             *bothList->PushElem() = {maxSize,repr,HIER_GetFullName(stmt->asAddr.unitName,"_",temp)};
           }
+#endif
           {
             SYM_Expr maxInternal = GetLoopLinearSumTotalSize(access->internal);
             for(COM_FuncParam var : func->params){
