@@ -1289,8 +1289,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
               stmt->asAddr.access.access = access;
               stmt->asAddr.access.dir = node->asAddr.access.dir;
               stmt->asAddr.access.port = node->asAddr.access.port;
-              stmt->asAddr.access.inst.type = node->asAddr.access.inst.type;
-              stmt->asAddr.access.inst.loopsSupported = node->asAddr.access.inst.type;
+              stmt->asAddr.access.inst = node->asAddr.access.inst;
 
               stmt->asAddr.accessExpr = node->asAddr.accessExpr;
               stmt->asAddr.accessLoops = trueLoops;

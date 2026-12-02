@@ -1011,8 +1011,8 @@ String GEN_OutputHardwareInstance(GEN_TopInfo* info,Arena* out){
       m->Increment("profile_configurationsSetWhileRunning");
       m->EndIf();
     }
-        
-    m->If(SF("csr_valid && we && csr_addr >= %d && csr_addr < %d && csr_wstrb[0] == 1'b1 && csr_wdata[0] == 1'b1",GEN_GetRegisterIndex(info,VersatRegister_ProfileControl),GEN_GetRegisterIndex(info,VersatRegister_ProfileControl)+4));
+
+    m->If(SF("csr_valid && we && csr_addr >= %d && csr_addr < %d && csr_wstrb[0] == 1'b1 && csr_wdata[0] == 1'b1",GEN_GetRegisterIndex(info,VersatRegister_ProfileControl)*4,(GEN_GetRegisterIndex(info,VersatRegister_ProfileControl)+1)*4));
     m->Set("profile_runCount","0");
     m->Set("profile_cycles","0");
     m->Set("profile_runningCycles","0");
@@ -2500,8 +2500,6 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
       }
     }
 
-    // MARK
-    DEBUG_BREAK();
     Simplifier simpleInst = {};
     Simplifier* simple = &simpleInst;
     FREE_ARENA(simplifierArena);

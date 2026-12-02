@@ -129,6 +129,11 @@ struct Simplifier{
 
 SYM_Expr GetSimpler(Simplifier* sim,SYM_Expr expr);
 
+struct InstantiateResult{
+  Array<Pair<String,SYM_Expr>> stmts;
+  bool moreLoopsThanPossible;
+};
+
 #if 1
 
 // ======================================
@@ -175,7 +180,7 @@ AddressAccess* ConvertAccessTo1External(AddressAccess* access,Arena* out);
 AddressAccess* ConvertAccessTo2External(AddressAccess* access,int biggestLoopIndex,Arena* out);
 
 CompiledAccess CompileAccess(LoopLinearSum* access,SYM_Expr dutyDiv,Arena* out);
-Array<Pair<String,SYM_Expr>> InstantiateIndividualAssignments(AddressAccess* access,int maxLoops,InstantiateOptions options,Arena* out);
+InstantiateResult InstantiateIndividualAssignments(AddressAccess* access,int maxLoops,InstantiateOptions options,Arena* out);
 
 #endif
 

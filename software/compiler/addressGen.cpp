@@ -328,7 +328,7 @@ CompiledAccess CompileAccess(LoopLinearSum* access,SYM_Expr dutyDiv,Arena* out){
   return res;
 }
 
-Array<Pair<String,SYM_Expr>> InstantiateIndividualAssignments(AddressAccess* access,int maxLoops,InstantiateOptions options,Arena* out){
+InstantiateResult InstantiateIndividualAssignments(AddressAccess* access,int maxLoops,InstantiateOptions options,Arena* out){
   TEMP_REGION(temp,out);
 
   // Unpack options =============================================================
@@ -560,14 +560,20 @@ Array<Pair<String,SYM_Expr>> InstantiateIndividualAssignments(AddressAccess* acc
     }
   }
 
-
+#if 1
   if(loops > maxLoops){
     // TODO: Proper error reporting requires us to lift the data up.
     printf("[ERROR] Address gen contains more loops than the unit is capable of handling\n");
-    exit(-1);
+    ENTER_DEBUG();
+    //exit(-1);
   }
+#endif
 
-  return PushArray(out,list);
+  InstantiateResult res = {};
+  res.stmts = PushArray(out,list);
+  res.moreLoopsThanPossible = loops > maxLoops;
+
+  return res;
 }
 
 static void EmitDebugAddressGenInfo(AddressAccess* access,CEmitter* c){
@@ -602,8 +608,9 @@ CodeNode* EmitStatements(AccessAndType access,Simplifier* simple,Arena* out,Inst
 
   AddressAccess* initial = access.access;
   int maxLoops = access.inst.loopsSupported;
+  bool moreLoopsThanPossible = 0;
 
-  auto EmitDoubleOrSingleLoopCode = [simple,maxLoops,options,out](int loopIndex,AddressAccess* access) -> CodeNode*{
+  auto EmitDoubleOrSingleLoopCode = [&moreLoopsThanPossible,simple,maxLoops,options,out](int loopIndex,AddressAccess* access) -> CodeNode*{
     TEMP_REGION(temp,out);
 
     AddressAccess* doubleLoop = ConvertAccessTo2External(access,loopIndex,temp);
@@ -632,10 +639,13 @@ CodeNode* EmitStatements(AccessAndType access,Simplifier* simple,Arena* out,Inst
     LL_Append(head,tail,next,ifDoubleSmaller);
     LL_Append(head,tail,next,ifSingleSmaller);
 
-    Array<Pair<String,SYM_Expr>> paramsDouble = InstantiateIndividualAssignments(doubleLoop,maxLoops,options,temp);
-    Array<Pair<String,SYM_Expr>> paramsSingle = InstantiateIndividualAssignments(singleLoop,maxLoops,options,temp);
+    InstantiateResult paramsDouble = InstantiateIndividualAssignments(doubleLoop,maxLoops,options,temp);
+    InstantiateResult paramsSingle = InstantiateIndividualAssignments(singleLoop,maxLoops,options,temp);
 
-    {
+    moreLoopsThanPossible |= paramsDouble.moreLoopsThanPossible;
+    moreLoopsThanPossible |= paramsSingle.moreLoopsThanPossible;
+
+    if(!paramsDouble.moreLoopsThanPossible){
       CodeNode* chainStart = nullptr;
       CodeNode* ptr = nullptr;
 
@@ -646,7 +656,7 @@ CodeNode* EmitStatements(AccessAndType access,Simplifier* simple,Arena* out,Inst
       LL_Append(chainStart,ptr,next,comment);
 #endif
 
-      for(Pair<String,SYM_Expr> p : paramsDouble){
+      for(Pair<String,SYM_Expr> p : paramsDouble.stmts){
         CodeNode* newNode = PushStruct<CodeNode>(out);
 
         newNode->type = CodeNodeType_ASSIGN;
@@ -659,7 +669,7 @@ CodeNode* EmitStatements(AccessAndType access,Simplifier* simple,Arena* out,Inst
       ifDoubleSmaller->child = chainStart;
     }
 
-    {
+    if(!paramsSingle.moreLoopsThanPossible){
       CodeNode* chainStart = nullptr;
       CodeNode* ptr = nullptr;
 
@@ -670,7 +680,7 @@ CodeNode* EmitStatements(AccessAndType access,Simplifier* simple,Arena* out,Inst
       LL_Append(chainStart,ptr,next,comment);
 #endif
 
-      for(Pair<String,SYM_Expr> p : paramsSingle){
+      for(Pair<String,SYM_Expr> p : paramsSingle.stmts){
         CodeNode* newNode = PushStruct<CodeNode>(out);
 
         newNode->type = CodeNodeType_ASSIGN;
@@ -695,12 +705,13 @@ CodeNode* EmitStatements(AccessAndType access,Simplifier* simple,Arena* out,Inst
 
   // Non reads are easier since we do not have to worry about memory access =====
   if(!isExtMemType){
-    Array<Pair<String,SYM_Expr>> params = InstantiateIndividualAssignments(initial,maxLoops,options,temp);
+    InstantiateResult params = InstantiateIndividualAssignments(initial,maxLoops,options,temp);
+    moreLoopsThanPossible |= params.moreLoopsThanPossible;
 
     CodeNode* chainStart = nullptr;
     CodeNode* ptr = nullptr;
 
-    for(Pair<String,SYM_Expr> p : params){
+    for(Pair<String,SYM_Expr> p : params.stmts){
       CodeNode* newNode = PushStruct<CodeNode>(out);
 
       newNode->type = CodeNodeType_ASSIGN;
@@ -924,7 +935,12 @@ CodeNode* EmitStatements(AccessAndType access,Simplifier* simple,Arena* out,Inst
     PullUp(PullUp,trueTop);
     PullUp(PullUp,trueTop);
   }
-  
+
+  if(moreLoopsThanPossible){
+    printf("More loops than possible\n");
+    ENTER_DEBUG();
+  }
+
   return trueTop;
 }
 
