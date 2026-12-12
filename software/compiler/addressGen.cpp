@@ -619,78 +619,150 @@ CodeNode* EmitStatements(AccessAndType access,Simplifier* simple,Arena* out,Inst
     SYM_Expr doubleSize = GetLoopLinearSumTotalSize(doubleLoop->external);
     SYM_Expr singleSize = GetLoopLinearSumTotalSize(singleLoop->external);
 
-    CodeNode* head = 0;
-    CodeNode* tail = 0;
+    SYM_EvaluateResult constDouble = SYM_ConstantEvaluate(doubleSize);
+    SYM_EvaluateResult constSingle = SYM_ConstantEvaluate(singleSize);
 
-    CodeNode* doubleSizeVar = PushCodeNode(out,CodeNodeType_DECLARE,"doubleSize",doubleSize);
-    CodeNode* singleSizeVar = PushCodeNode(out,CodeNodeType_DECLARE,"singleSize",singleSize);
+    // nocheckin: Does this belong on EmitStatements instead of CompileFunction?
+    // Check if constant and which is smaller =====================================
+    SYM_Expr sizeCompare = SYM_Reduce(doubleSize < singleSize);
+    SYM_EvaluateResult sizeComp = SYM_ConstantEvaluate(sizeCompare);
 
-    CodeNode* ifDoubleSmaller = PushStruct<CodeNode>(out);
-    CodeNode* ifSingleSmaller = PushStruct<CodeNode>(out);
-
-    ifDoubleSmaller->type = CodeNodeType_IF;
-    ifDoubleSmaller->expr = SYM_Var("doubleSize") < SYM_Var("singleSize");
-    
-    ifSingleSmaller->type = CodeNodeType_IF;
-    ifSingleSmaller->expr = SYM_Var("singleSize") <= SYM_Var("doubleSize");
-
-    LL_Append(head,tail,next,doubleSizeVar);
-    LL_Append(head,tail,next,singleSizeVar);
-    LL_Append(head,tail,next,ifDoubleSmaller);
-    LL_Append(head,tail,next,ifSingleSmaller);
-
-    InstantiateResult paramsDouble = InstantiateIndividualAssignments(doubleLoop,maxLoops,options,temp);
-    InstantiateResult paramsSingle = InstantiateIndividualAssignments(singleLoop,maxLoops,options,temp);
-
-    moreLoopsThanPossible |= paramsDouble.moreLoopsThanPossible;
-    moreLoopsThanPossible |= paramsSingle.moreLoopsThanPossible;
-
-    if(!paramsDouble.moreLoopsThanPossible){
-      CodeNode* chainStart = nullptr;
-      CodeNode* ptr = nullptr;
-
-#if 0      
-      CodeNode* comment = PushStruct<CodeNode>(out);
-      comment->type = CodeNodeType_COMMENT;
-      comment->name = PushRepr(out,doubleLoop);
-      LL_Append(chainStart,ptr,next,comment);
-#endif
-
-      for(Pair<String,SYM_Expr> p : paramsDouble.stmts){
-        CodeNode* newNode = PushStruct<CodeNode>(out);
-
-        newNode->type = CodeNodeType_ASSIGN;
-        newNode->name = PushString(out,p.first);
-        newNode->expr = p.second; //GetSimpler(simple,p.second);
-
-        LL_Append(chainStart,ptr,next,newNode);
-      }
+    bool isConstant = 0;
+    bool emitSingle = 1;
+    bool emitDouble = 1;
+    if(!isConstant && !sizeComp.Error()){
+      int val = sizeComp.result;
       
-      ifDoubleSmaller->child = chainStart;
+      if(val == 1){ // doubleSize is smaller than singleSize
+        isConstant = 1;
+        emitDouble = 1;
+        emitSingle = 0;
+      } else if(val == 0){
+        isConstant = 1;
+        emitDouble = 0;
+        emitSingle = 1;
+      } else {
+        Assert(false && "Why is symbolic < giving any value other than 1 or 0?");
+      }
+    }
+    if(!isConstant && !constDouble.Error() && !constSingle.Error()){
+      isConstant = 1;
+
+      if(constDouble.result < constSingle.result){
+        emitDouble = 1;
+        emitSingle = 0;
+      } else {
+        emitDouble = 0;
+        emitSingle = 1;
+      }
     }
 
-    if(!paramsSingle.moreLoopsThanPossible){
-      CodeNode* chainStart = nullptr;
-      CodeNode* ptr = nullptr;
+    CodeNode *head = 0,*tail = 0;
 
-#if 0
-      CodeNode* comment = PushStruct<CodeNode>(out);
-      comment->type = CodeNodeType_COMMENT;
-      comment->name = PushRepr(out,singleLoop);
-      LL_Append(chainStart,ptr,next,comment);
+    // Generate runtime if to check which loop size to select =====================
+    CodeNode* doubleSizeVar = 0;
+    CodeNode* ifDoubleSmaller = 0;
+    CodeNode* singleSizeVar = 0;
+    CodeNode* ifSingleSmaller = 0;
+    if(!isConstant){
+      doubleSizeVar = PushCodeNode(out,CodeNodeType_DECLARE,"doubleSize",doubleSize);
+      singleSizeVar = PushCodeNode(out,CodeNodeType_DECLARE,"singleSize",singleSize);
+
+      ifDoubleSmaller = PushStruct<CodeNode>(out);
+      ifDoubleSmaller->type = CodeNodeType_IF;
+      ifDoubleSmaller->expr = SYM_Var("doubleSize") < SYM_Var("singleSize");
+
+      ifSingleSmaller = PushStruct<CodeNode>(out);
+      ifSingleSmaller->type = CodeNodeType_IF;
+      ifSingleSmaller->expr = SYM_Var("singleSize") <= SYM_Var("doubleSize");
+
+      LL_Append(head,tail,next,doubleSizeVar);
+      LL_Append(head,tail,next,singleSizeVar);
+      LL_Append(head,tail,next,ifSingleSmaller);
+      LL_Append(head,tail,next,ifDoubleSmaller);
+    }
+
+    if(emitDouble){
+      InstantiateResult paramsDouble = InstantiateIndividualAssignments(doubleLoop,maxLoops,options,temp);
+      moreLoopsThanPossible |= paramsDouble.moreLoopsThanPossible;
+
+      if(isConstant){
+        for(Pair<String,SYM_Expr> p : paramsDouble.stmts){
+          CodeNode* newNode = PushStruct<CodeNode>(out);
+
+          newNode->type = CodeNodeType_ASSIGN;
+          newNode->name = PushString(out,p.first);
+          newNode->expr = p.second; //GetSimpler(simple,p.second);
+
+          LL_Append(head,tail,next,newNode);
+        }
+      } else {
+
+        if(!paramsDouble.moreLoopsThanPossible){
+          CodeNode *chainHead = 0,*chainTail = 0;
+
+#if 0      
+          CodeNode* comment = PushStruct<CodeNode>(out);
+          comment->type = CodeNodeType_COMMENT;
+          comment->name = PushRepr(out,doubleLoop);
+          LL_Append(chainStart,ptr,next,comment);
 #endif
 
-      for(Pair<String,SYM_Expr> p : paramsSingle.stmts){
-        CodeNode* newNode = PushStruct<CodeNode>(out);
+          for(Pair<String,SYM_Expr> p : paramsDouble.stmts){
+            CodeNode* newNode = PushStruct<CodeNode>(out);
 
-        newNode->type = CodeNodeType_ASSIGN;
-        newNode->name = PushString(out,p.first);
-        newNode->expr = p.second; //GetSimpler(simple,p.second);
+            newNode->type = CodeNodeType_ASSIGN;
+            newNode->name = PushString(out,p.first);
+            newNode->expr = p.second; //GetSimpler(simple,p.second);
 
-        LL_Append(chainStart,ptr,next,newNode);
-      }
+            LL_Append(chainHead,chainTail,next,newNode);
+          }
       
-      ifSingleSmaller->child = chainStart;
+          ifDoubleSmaller->child = chainHead;
+        }
+      }
+    }
+
+    if(emitSingle){
+      InstantiateResult paramsSingle = InstantiateIndividualAssignments(singleLoop,maxLoops,options,temp);
+      moreLoopsThanPossible |= paramsSingle.moreLoopsThanPossible;
+
+      if(isConstant){
+        for(Pair<String,SYM_Expr> p : paramsSingle.stmts){
+          CodeNode* newNode = PushStruct<CodeNode>(out);
+
+          newNode->type = CodeNodeType_ASSIGN;
+          newNode->name = PushString(out,p.first);
+          newNode->expr = p.second; //GetSimpler(simple,p.second);
+
+          LL_Append(head,tail,next,newNode);
+        }
+      } else {
+
+        if(!paramsSingle.moreLoopsThanPossible){
+          CodeNode* chainStart = nullptr;
+          CodeNode* ptr = nullptr;
+
+#if 0
+          CodeNode* comment = PushStruct<CodeNode>(out);
+          comment->type = CodeNodeType_COMMENT;
+          comment->name = PushRepr(out,singleLoop);
+          LL_Append(chainStart,ptr,next,comment);
+#endif
+
+          for(Pair<String,SYM_Expr> p : paramsSingle.stmts){
+            CodeNode* newNode = PushStruct<CodeNode>(out);
+
+            newNode->type = CodeNodeType_ASSIGN;
+            newNode->name = PushString(out,p.first);
+            newNode->expr = p.second; //GetSimpler(simple,p.second);
+
+            LL_Append(chainStart,ptr,next,newNode);
+          }
+      
+          ifSingleSmaller->child = chainStart;
+        }
+      }
     }
 
     return head;

@@ -7,6 +7,8 @@
 // ======================================
 // Globals
 
+static int DECL_DEBUG_PRINT = 0;
+
 readonly FUDeclaration FUDeclaration_Nil = {};
 
 struct DECL_StateTag{
@@ -321,7 +323,7 @@ bool DECL_RegisterMeta(String name,SP_Node* module){
 
   for(SP_Node* node = module->childs; node; node = node->next){
     if(node->type == SP_Type_PARAM_DECL){
-      SYM_Expr expr = COM_SymbolicFromExpression(env,node->childs);
+      SYM_Expr expr = COM_SymbolicFromExpressionOrNil(env,node->childs);
 
       DECL_ParamDef* p = b->PushElem();
       p->name = PushString(DECL_State.arena,node->token.val);
@@ -1247,9 +1249,9 @@ FUDeclaration* DECL_InstantiateMerge(DECL_Meta* meta,Array<DECL_Param> normalize
 
   String mangledName = DECL_MangleName(meta,normalizedParams,isTopLevel,out);
 
-  if(currentlyDebugging){
+  if(DECL_DEBUG_PRINT){
     DEBUG_LOG(SF("Instantiating %.*s",UN(mangledName)));
-
+    
     String repr = SP_Repr(top,temp);
     printf("%.*s\n",UN(repr));
   }
@@ -1294,7 +1296,7 @@ FUDeclaration* DECL_InstantiateMerge(DECL_Meta* meta,Array<DECL_Param> normalize
     auto b = PushList<DECL_Param>(temp);
     for(SP_Node* child = ptr->childs; child; child = child->next){
       if(child->type == SP_Type_PARAM){
-        SYM_Expr expr = COM_SymbolicFromExpression(env,child->childs);
+        SYM_Expr expr = COM_SymbolicFromExpressionOrNil(env,child->childs);
 
         DECL_Param* p = b->PushElem();
         p->name = child->token.val;

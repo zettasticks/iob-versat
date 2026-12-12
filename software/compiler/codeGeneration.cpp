@@ -1030,7 +1030,7 @@ String GEN_OutputHardwareInstance(GEN_TopInfo* info,Arena* out){
   } else {
     TE_SetString("profilingStuff",{});
   }
-    
+  
   if(globalOptions.insertCaptureDatabusRegisters){
     VEmitter* m = StartVCode(temp);
         
@@ -1063,7 +1063,7 @@ String GEN_OutputHardwareInstance(GEN_TopInfo* info,Arena* out){
         end
       end
     end
-                     )FOO";
+)FOO";
         
     String content = EndVCodeAndPrint(m,temp);
     TE_SetString("captureDatabus",content);
@@ -1779,7 +1779,7 @@ String GEN_OutputHardwareConfigurations(GEN_TopInfo* info,Arena* out){
           String configStartExpr = SYM_Repr(w.startBit,temp);
           SYM_Expr size = w.size;
                     
-          if(!IsLiteral(size)){
+          if(!SYM_IsLiteral(size)){
             String repr = SYM_Repr(w.size,temp);
                         
             // TODO: Need to handle endianess
@@ -1789,7 +1789,7 @@ String GEN_OutputHardwareConfigurations(GEN_TopInfo* info,Arena* out){
             m->EndIf();
             m->EndLoop();
           } else {
-            int litVal = LiteralValue(w.size);
+            int litVal = SYM_GetLiteralVal(w.size);
             EmitStrobe(m,"data_wstrb","shadow_configdata",configStartExpr,"data_data",litVal);
           }
                     
@@ -2221,13 +2221,29 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
         }
       }
       auto specToVar = PushString(temp,d);
-            
+
       auto f = StartString(temp);
+
+    // MARK
+#if 0
       for(ConfigComputation comp : func->extraComputations){
         f->PushString("    ");
         Repr(comp.cCode,f,false);
         f->PushString("\n");
       }
+#endif
+      for(COM_Stmt* stmt = func->stmts; stmt; stmt = stmt->next){
+        if(stmt->type == COM_StmtType_DECLARE){
+          f->PushString("    ");
+        
+          f->PushString("int %.*s = ",UN(stmt->asDeclare.lhsName));
+          SYM_Repr(f,stmt->asDeclare.expr);
+        
+          //Repr(comp.cCode,f,false);
+          f->PushString("\n");
+        }
+      }
+
       String computations = PushString(temp,f);
             
       String varDeclareList = JoinStrings(list,",",temp);
@@ -2491,11 +2507,21 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
     }
             
     if(!isState){
+
+#if 0
       for(ConfigComputation comp : func->extraComputations){
         c->InsertCode(comp.cCode);
         if(0 && func->debug){
           String printVar = PushString(temp,"versat_printf(\"  %.*s : %%d\\n\",%.*s)",UN(comp.outputName),UN(comp.outputName));
           c->Statement(printVar);
+        }
+      }
+#endif
+
+
+      for(COM_Stmt* stmt = func->stmts; stmt; stmt = stmt->next){
+        if(stmt->type == COM_StmtType_DECLARE){
+          c->VarDeclare("int",stmt->asDeclare.lhsName,SYM_Repr(stmt->asDeclare.expr,temp));
         }
       }
     }
@@ -2529,8 +2555,12 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
     } break;
     case COM_FunctionType_STATE:{
       c->VarDeclare(returnType,"res","{}");
-                    
+
       for(COM_Stmt* stmt = func->stmts; stmt; stmt = stmt->next){
+        if(stmt->type == COM_StmtType_DECLARE){
+          continue;
+        }
+
         Assert(stmt->type == COM_StmtType_ASSIGN_EXPR || stmt->type == COM_StmtType_ASSIGN_VALUE);
 
         String lhs = {};

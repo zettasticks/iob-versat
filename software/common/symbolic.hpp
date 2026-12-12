@@ -29,8 +29,7 @@ enum SYM_Func{
   SYM_Func_ALIGN,
   SYM_Func_FLOOR_DIV,
   SYM_Func_WRAPPER,
-  SYM_Func_DUTY,
-  SYM_Func_COUNT
+  SYM_Func_DUTY
 };
 
 extern String SYM_Func_To_Name[];
@@ -217,8 +216,8 @@ SYM_Expr GetOrAllocateFunc(SYM_Func funcType,SYM_Expr first,SYM_Expr second);
 SYM_Expr GetOrAllocateVariable(String name);
 SYM_Expr GetOrAllocateLiteral(int input);
 
-int LiteralValue(SYM_Expr in);
-bool IsLiteral(SYM_Expr in);
+int SYM_GetLiteralVal(SYM_Expr in);
+bool SYM_IsLiteral(SYM_Expr in);
 
 SYM_Expr CondNegate(SYM_Expr in,bool negate);
 SYM_Expr Abs(SYM_Expr in);

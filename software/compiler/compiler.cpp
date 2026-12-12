@@ -4,6 +4,8 @@
 #include "debugVersat.hpp"
 #include "CEmitter.hpp"
 
+static const int COM_DEBUG_PRINT = 0;
+
 // ======================================
 // Constants
 
@@ -201,10 +203,11 @@ COM_GenName COM_GetValidName(COM_Unit* unitStart,String nameFormat,int index,Are
 // ======================================
 // Constant expressions and computations
 
-SYM_Expr COM_SymbolicFromExpression(COM_Env* env,SP_Node* node){
+SYM_Expr COM_SymbolicFromExpressionOrNil(COM_Env* env,SP_Node* node){
   TEMP_REGION(temp,nullptr);
 
-  auto Recurse = [temp,env](auto Recurse,SP_Node* top) -> SYM_Expr{
+  bool invalid = 0;
+  auto Recurse = [&](auto Recurse,SP_Node* top) -> SYM_Expr{
     SYM_Expr res = SYM_Nil;
     
     int opCount = SP_Type_OpCount(top->type);
@@ -247,24 +250,33 @@ SYM_Expr COM_SymbolicFromExpression(COM_Env* env,SP_Node* node){
     } break;
       
     case SP_Type_VAR:{
-      COM_Ent ent = COM_GetEnt(env,top->token,false);
+      COM_Ent ent = COM_GetEnt(env,top->token,true);
 
-      int val = ent.currentValue;
-      bool found = 1;
-      switch(ent.type){
-      case COM_EntType_PARAM:{
-        found = 1;
-      } break;
-      case COM_EntType_GEN_VAR:{
-        found = 1;
-      } break;
-      default: found = 0;
+      if(IsNil(ent)){
+        invalid = 1;
       }
+      if(!IsNil(ent)){
+        int val = ent.currentValue;
+        bool found = 1;
+        switch(ent.type){
+        case COM_EntType_PARAM:{
+          found = 1;
+        } break;
+        case COM_EntType_GEN_VAR:{
+          found = 1;
+        } break;
+        default: found = 0;
+        }
 
-      if(!found){
-        res = SYM_Var(top->token.val);
-      } else {
-        res = SYM_Lit(val);
+        if(!found){
+          // If the variable exists but does not have a value associated we create a SYM_VAR
+          // TODO: This is bad, for a given EntType we can check if its something that can be
+          //       converted to a var or not. Some entities have values, some entities do not 
+          //       have values but can become vars and some entites do not have either.
+          res = SYM_Var(top->token.val);
+        } else {
+          res = SYM_Lit(val);
+        }
       }
     } break;
 
@@ -272,7 +284,8 @@ SYM_Expr COM_SymbolicFromExpression(COM_Env* env,SP_Node* node){
       // NOTE: Handling range in here is kinda sketchy since we shouldnt produce a range
       //       in the first place. Simplifies parser but
       if(!SYM_Equal(left,right)){
-        Assert(false && "Range cannot appear in expressions except if first equals second");
+        invalid = 1;
+        //Assert(false && "Range cannot appear in expressions except if first equals second");
       } else {
         res = left;
       }
@@ -319,7 +332,10 @@ SYM_Expr COM_SymbolicFromExpression(COM_Env* env,SP_Node* node){
         Array<SYM_Expr> argsAsExpr = PushArray<SYM_Expr>(temp,count);
         int index = 0;
         for(SP_Node* arg = firstArg; arg; index++,arg = arg->next){
-          argsAsExpr[index] = COM_SymbolicFromExpression(env,arg);
+          argsAsExpr[index] = COM_SymbolicFromExpressionOrNil(env,arg);
+          if(IsNil(argsAsExpr[index])){
+            invalid = 1;
+          }
         }
         
         // Check if already exists / reuse ============================================
@@ -348,6 +364,82 @@ SYM_Expr COM_SymbolicFromExpression(COM_Env* env,SP_Node* node){
         }
 
         if(!found){
+#if 1
+          bool funcFound = 0;
+
+          auto args = argsAsExpr;
+          SYM_Expr varValue = SYM_Nil;
+          if(!funcFound && funcName == "RangeSize"){
+            funcFound = 1;
+            SYM_Expr trueStart = args[0];
+            SYM_Expr trueEnd = args[1];
+            SYM_Expr count = args[2];
+            SYM_Expr index = args[3];
+
+            //CheckIfUsed(trueStart);
+            //CheckIfUsed(trueEnd);
+            //CheckIfUsed(count);
+            //CheckIfUsed(index);
+      
+            SYM_Expr trueSize = trueEnd - trueStart;
+            SYM_Expr mod = trueSize % count;
+            SYM_Expr workSize = SYM_FloorDiv(trueSize,count) + (index + SYM_1 <= mod);
+
+            varValue = SYM_Reduce(workSize);
+            res = varValue;
+          }
+          if(!funcFound && funcName == "RangeLow"){
+            funcFound = 1;
+            SYM_Expr trueStart = args[0];
+            SYM_Expr trueEnd = args[1];
+            SYM_Expr count = args[2];
+            SYM_Expr index = args[3];
+
+            //CheckIfUsed(trueStart);
+            //CheckIfUsed(trueEnd);
+            //CheckIfUsed(count);
+            //CheckIfUsed(index);
+      
+            SYM_Expr trueSize = trueEnd - trueStart;
+            SYM_Expr mod = trueSize % count;
+            SYM_Expr workSize = SYM_FloorDiv(trueSize,count) + (index + SYM_1 <= mod);
+            SYM_Expr firstVal = index * workSize + mod * (mod < (index + SYM_1));
+
+            SYM_Expr final = SYM_Max(firstVal,SYM_0);
+
+            varValue = SYM_Reduce(final);
+            res = varValue;
+          }
+          if(!funcFound && funcName == "RangeHigh"){
+            funcFound = 1;
+            SYM_Expr trueStart = args[0];
+            SYM_Expr trueEnd = args[1];
+            SYM_Expr count = args[2];
+            SYM_Expr index = args[3];
+
+            //CheckIfUsed(trueStart);
+            //CheckIfUsed(trueEnd);
+            //CheckIfUsed(count);
+            //CheckIfUsed(index);
+      
+            SYM_Expr trueSize = trueEnd - trueStart;
+            SYM_Expr mod = trueSize % count;
+            SYM_Expr workSize = SYM_FloorDiv(trueSize,count) + (index + SYM_1 <= mod);
+            SYM_Expr firstVal = index * workSize + mod * (mod < (index + SYM_1));
+
+            SYM_Expr final = SYM_Max(firstVal,SYM_0);
+            SYM_Expr plusSize = final + workSize;
+
+            varValue = SYM_Reduce(plusSize);
+            res = varValue;
+          }
+
+          if(!funcFound){
+            invalid = 1;
+          }
+#endif
+
+#if 0
           Array<SYM_Expr> storedArgs = CopyArray(argsAsExpr,env->arena);
           String entityName = PushString(env->arena,"%.*s_%d",UN(funcName),env->compIndex);
           env->compIndex += 1;
@@ -360,6 +452,8 @@ SYM_Expr COM_SymbolicFromExpression(COM_Env* env,SP_Node* node){
         
           COM_Ent* ent = COM_PushEnt(env,entityName,COM_EntType_COMP);
           res = SYM_Var(entityName);
+#endif
+
         }
 
         if(found){
@@ -368,7 +462,7 @@ SYM_Expr COM_SymbolicFromExpression(COM_Env* env,SP_Node* node){
       }
     } break;
 
-    default: NOT_IMPLEMENTED();
+    default: invalid = 1; //NOT_IMPLEMENTED();
     }
 
     return res;
@@ -376,11 +470,16 @@ SYM_Expr COM_SymbolicFromExpression(COM_Env* env,SP_Node* node){
 
   SYM_Expr res = Recurse(Recurse,node);
 
+  if(invalid){
+    DEBUG_BREAK();
+    res = SYM_Nil;
+  }
+
   return res;
 }
 
 COM_ConstantResult COM_ComputeConstantValue(COM_Env* env,SP_Node* node){
-  SYM_Expr asSym = COM_SymbolicFromExpression(env,node);
+  SYM_Expr asSym = COM_SymbolicFromExpressionOrNil(env,node);
   SYM_EvaluateResult eval = SYM_ConstantEvaluate(asSym);
 
   COM_ConstantResult res = {};
@@ -1042,18 +1141,26 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
       *copy = *stmt;
       copy->next = 0;
 
-      if(copy->type == COM_StmtType_ASSIGN_VALUE){
+      FULL_SWITCH(copy->type){
+      case COM_StmtType_NIL:{
+        ENTER_DEBUG();
+      } break;
+      case COM_StmtType_DECLARE:{
+        NOT_IMPLEMENTED("yet");
+      } break;
+      case COM_StmtType_ASSIGN_VALUE:{
         copy->asAssignValue.lhs = ent.name + copy->asAssignValue.lhs;
-      }
-      if(copy->type == COM_StmtType_ASSIGN_EXPR){
+      } break;
+      case COM_StmtType_ASSIGN_EXPR:{
         copy->asAssignExpr.lhs = ent.name + copy->asAssignExpr.lhs;
-      }
-      if(copy->type == COM_StmtType_ADDR_GEN){
+      } break;
+      case COM_StmtType_ADDR_GEN:{
         copy->asAddr.unitName = ent.name + copy->asAddr.unitName;
-      }
-      if(copy->type == COM_StmtType_MEM_COPY){
+      } break;
+      case COM_StmtType_MEM_COPY:{
         copy->asMem.unitAddressName = PushString(out,"%.*s_%.*s",UN(ent.name),UN(copy->asMem.unitAddressName));
-      }
+      } break;
+    }
 
       LL_Append(stmtHead,stmtTail,next,copy);
     }
@@ -1156,8 +1263,8 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
         for(AddressGenForDef2& loop : forLoops){
           // TODO: We need to do these calculations in here since the loop expressions might depend on 
           //       gen values.
-          loop.startSym = COM_SymbolicFromExpression(env,loop.startNode);
-          loop.endSym = COM_SymbolicFromExpression(env,loop.endNode);
+          loop.startSym = COM_SymbolicFromExpressionOrNil(env,loop.startNode);
+          loop.endSym = COM_SymbolicFromExpressionOrNil(env,loop.endNode);
 
           COM_PushEnt(env,loop.loopVariable,COM_EntType_LOOP_VAR);
         } 
@@ -1166,9 +1273,19 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
         SP_Node* lhsNode = equalityOrFunction->childs;
         SP_Node* rhsNode = equalityOrFunction->childs->next;
 
+        if(!lhsNode) lhsNode = &SP_Node_Nil;
+        if(!rhsNode) rhsNode = &SP_Node_Nil;
+
         // Unpack entities ============================================================
         COM_Ent lhsEnt = COM_ResolveEntity(env,lhsNode,true);
         COM_Ent rhsEnt = COM_ResolveEntity(env,rhsNode,true);
+        
+        // TODO: We need to be able to convert a lhsNode/rhsNode into an expression while 
+        //       being able to handle error. Right now we assume that we have an expression
+        //       depending on other parts of the rule and the function that converts an 
+        //       expression into a symbolic cannot return an error.
+        SYM_Expr lhsExpr = COM_SymbolicFromExpressionOrNil(env,lhsNode);
+        SYM_Expr rhsExpr = COM_SymbolicFromExpressionOrNil(env,rhsNode);
 
         bool ignore = false;
         COM_Stmt* stmt = nullptr;
@@ -1191,42 +1308,48 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
 
           // Map arg to parameter =======================================================
           TrieMap<String,SYM_Expr>* paramToArg = PushTrieMap<String,SYM_Expr>(temp);
-          int paramIndex = 0;
-          SP_Node* arg = lhsEnt.node;
 
           int size = 0;
-          for(SP_Node* ptr = arg; ptr; ptr = ptr->next){
+          for(SP_Node* ptr = lhsEnt.node; ptr; ptr = ptr->next){
             size += 1;
           }
           Array<SP_Node*> args = PushArray<SP_Node*>(temp,size);
           int index = 0;
-          for(SP_Node* ptr = arg; ptr; ptr = ptr->next){
+          for(SP_Node* ptr = lhsEnt.node; ptr; ptr = ptr->next){
             args[index++] = ptr;
           }        
 
-          for(; paramIndex < func->params.size && arg; arg = arg->next,paramIndex++){
-            COM_FuncParam param = func->params[paramIndex];
+          for(int i = 0; i < MIN(args.size,func->params.size); i++){
+            COM_FuncParam param = func->params[i];
+            SP_Node* arg = args[i];
 
-            SYM_Expr argAsExpr = COM_SymbolicFromExpression(env,arg);
+            SYM_Expr argAsExpr = COM_SymbolicFromExpressionOrNil(env,arg);
             paramToArg->Insert(param.name,argAsExpr);
           }
-        
-          if((paramIndex >= func->params.size && arg != nullptr) ||
-             (paramIndex  < func->params.size && arg == nullptr)){
+
+          if(args.size != func->params.size){
             // TODO: Better error reporting
-            COM_ReportError(env,"Number of arguments does not match function parameter count",{});
+            COM_ReportError(env,SF("Number of arguments does not match function parameter count '%d' args against '%d' parameters (%.*s)",args.size,func->params.size,UN(func->name)),{});
           }
             
           // Need to map the function to our side =======================================
           for(COM_Stmt* node = func->stmts; node; node = node->next){
-            switch(node->type){
+            FULL_SWITCH(node->type){
             case COM_StmtType_NIL: Assert(false); break;
+            case COM_StmtType_DECLARE: {
+              COM_Stmt* stmt = PushStruct<COM_Stmt>(out);
+              stmt->type = COM_StmtType_DECLARE;
+              stmt->asDeclare.lhsName = node->asDeclare.lhsName;
+              stmt->asDeclare.expr = SYM_Replace(node->asDeclare.expr,paramToArg);
+
+              LL_Append(stmtHead,stmtTail,next,stmt);
+            } break;
             case COM_StmtType_ASSIGN_VALUE: {
               COM_Stmt* stmt = PushStruct<COM_Stmt>(out);
               stmt->type = COM_StmtType_ASSIGN_VALUE;
               stmt->asAssignValue.lhs = unitName + node->asAssignValue.lhs;
               stmt->asAssignValue.rhs = stmt->asAssignValue.rhs;
-                  
+
               LL_Append(stmtHead,stmtTail,next,stmt);
             } break;
             case COM_StmtType_ASSIGN_EXPR: {
@@ -1234,7 +1357,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
               stmt->type = COM_StmtType_ASSIGN_EXPR;
               stmt->asAssignExpr.lhs = unitName + node->asAssignExpr.lhs;
               stmt->asAssignExpr.expr = SYM_Replace(node->asAssignExpr.expr,paramToArg);
-                  
+
               LL_Append(stmtHead,stmtTail,next,stmt);
             } break;
             case COM_StmtType_ADDR_GEN:{
@@ -1317,7 +1440,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
               Assert(addrIndex != -1 && "This cannot fail, means that stmt data is not synced with func data");
 
               SP_Node* arg = args[addrIndex];
-              SYM_Expr expr = COM_SymbolicFromExpression(env,arg);
+              SYM_Expr expr = COM_SymbolicFromExpressionOrNil(env,arg);
             
               stmt->asMem.addrVarName = SYM_Repr(expr,out);
               stmt->asMem.sizeExpr = SYM_Replace(node->asMem.sizeExpr,paramToArg);
@@ -1329,10 +1452,6 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
         }
 
         // Handle state ===============================================================
-        if(isState && lhsNode->type != SP_Type_VAR){
-          COM_ReportError(env,"LHS of state function must be a simple name",lhsNode);
-        }
-
         if(!stmt && isState && rhsEnt.type == COM_EntType_VAR_WITH_STATE){
           String name = lhsNode->token.val;
 
@@ -1384,9 +1503,9 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
           }
         }
 
-        if(!stmt && isState && COM_Ent_IsExpr(rhsEnt.type)){
+        if(!stmt && isState && !IsNil(rhsExpr)){
           String name = lhsNode->token.val;
-          SYM_Expr asExpr = COM_SymbolicFromExpression(env,rhsNode);
+          SYM_Expr asExpr = rhsExpr;
 
           COM_StructElem* elem = structElems->PushElem();
           elem->typeName = "iptr";
@@ -1445,6 +1564,10 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
           elem->name = PushString(out,name);
         }
 
+        if(!stmt && isState && lhsNode->type != SP_Type_VAR){
+          COM_ReportError(env,"LHS of state function must be a simple name",lhsNode);
+        }
+
         if(!stmt && !ignore && isState){
           COM_ReportError(env,"RHS of state function must be a state wire or a state struct",rhsNode);
         }
@@ -1497,7 +1620,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
 
         // Handle config ==============================================================
         if(!stmt && isConfig && lhsEnt.type == COM_EntType_VAR_WITH_CONFIG){
-          SYM_Expr expr = COM_SymbolicFromExpression(env,rhsNode);
+          SYM_Expr expr = COM_SymbolicFromExpressionOrNil(env,rhsNode);
 
           stmt = PushStruct<COM_Stmt>(out);
           stmt->type = COM_StmtType_ASSIGN_EXPR;
@@ -1509,7 +1632,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
           bool isRhsExpr = SP_Type_IsExpr(rhsNode->type);
 
           if(!stmt && rhsEnt.leftoverRange){
-            SYM_Expr expr = COM_SymbolicFromExpression(env,rhsEnt.leftoverRange);
+            SYM_Expr expr = COM_SymbolicFromExpressionOrNil(env,rhsEnt.leftoverRange);
             AddressAccess* access = CompileAddressGen(forLoops,expr);
 
             // TODO: Need to set current data based on the unit declaration.
@@ -1532,7 +1655,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
           }
 
           if(!stmt && lhsEnt.decl->supportedAddressGen.type == AddressGenType_GEN && isRhsExpr){
-            SYM_Expr expr = COM_SymbolicFromExpression(env,rhsNode);
+            SYM_Expr expr = COM_SymbolicFromExpressionOrNil(env,rhsNode);
             AddressAccess* access = CompileAddressGen(forLoops,expr);
 
             // TODO: Need to set current data based on the unit declaration.
@@ -1563,7 +1686,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
             ignore = 1;
           }
 
-          SYM_Expr expr = COM_SymbolicFromExpression(env,lhsEnt.leftoverRange);
+          SYM_Expr expr = COM_SymbolicFromExpressionOrNil(env,lhsEnt.leftoverRange);
           AddressAccess* access = CompileAddressGen(forLoops,expr);
 
           // TODO: Need to set current data based on the unit declaration.
@@ -1583,7 +1706,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
         }
 
         if(!stmt && isConfig && COM_Ent_IsWire(lhsEnt.type)){
-          SYM_Expr asExpr = COM_SymbolicFromExpression(env,rhsNode);
+          SYM_Expr asExpr = COM_SymbolicFromExpressionOrNil(env,rhsNode);
 
           stmt = PushStruct<COM_Stmt>(out);
           stmt->type = COM_StmtType_ASSIGN_EXPR;
@@ -1592,7 +1715,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
         }
 
         if(!stmt && isConfig && lhsEnt.type == COM_EntType_VAR_WITH_VIRTUAL_MEM){
-          SYM_Expr expr = COM_SymbolicFromExpression(env,rhsNode);
+          SYM_Expr expr = COM_SymbolicFromExpressionOrNil(env,rhsNode);
           AddressAccess* access = CompileAddressGen(forLoops,expr);
         
           stmt = PushStruct<COM_Stmt>(out);
@@ -1616,21 +1739,22 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
         }
       } // GenLoop
     }
-
   }
 
   // Handle extra computations ==================================================
+  COM_Stmt *extraHead = 0,*extraTail=0;
+#if 0
   auto compList = PushList<ConfigComputation>(temp);
   for(COM_CompNode* node = env->compHead; node; node = node->next){
     String funcName = node->funcName;
     Array<SYM_Expr> args = node->args;
     String varName = node->varName;
 
-    ConfigComputation* comp = compList->PushElem();
+    //ConfigComputation* comp = compList->PushElem();
     
-    comp->outputName = PushString(out,varName);
+    //comp->outputName = PushString(out,varName);
 
-    CEmitter* c = StartCCode(out,temp);
+    //CEmitter* c = StartCCode(out,temp);
 
     auto CheckIfUsed = [&](SYM_Expr expr){
       TEMP_REGION(temp,nullptr);
@@ -1644,7 +1768,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
       }
     };
 
-    String varValue = {};
+    SYM_Expr varValue = SYM_Nil;
     if(funcName == "RangeSize"){
       SYM_Expr trueStart = args[0];
       SYM_Expr trueEnd = args[1];
@@ -1660,7 +1784,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
       SYM_Expr mod = trueSize % count;
       SYM_Expr workSize = SYM_FloorDiv(trueSize,count) + (index + SYM_1 <= mod);
 
-      varValue = SYM_Repr(workSize,temp);
+      varValue = SYM_Reduce(workSize);
     }
     if(funcName == "RangeLow"){
       SYM_Expr trueStart = args[0];
@@ -1680,7 +1804,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
 
       SYM_Expr final = SYM_Max(firstVal,SYM_0);
 
-      varValue = SYM_Repr(final,temp);
+      varValue = SYM_Reduce(final);
     }
     if(funcName == "RangeHigh"){
       SYM_Expr trueStart = args[0];
@@ -1701,13 +1825,28 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
       SYM_Expr final = SYM_Max(firstVal,SYM_0);
       SYM_Expr plusSize = final + workSize;
 
-      varValue = SYM_Repr(plusSize,temp);
+      varValue = SYM_Reduce(plusSize);
     }
-    c->VarDeclare("int",comp->outputName,varValue);
 
-    comp->cCode = EndCCode(c);
+    COM_Stmt* stmt = PushStruct<COM_Stmt>(out);
+    stmt->type = COM_StmtType_DECLARE;
+    stmt->asDeclare.lhsName = PushString(out,varName);
+    stmt->asDeclare.expr = varValue;
+    
+    LL_Append(extraHead,extraTail,next,stmt);
+    
+    //c->VarDeclare("int",comp->outputName,varValue);
+
+    //comp->cCode = EndCCode(c);
   }
-  Array<ConfigComputation> comp = PushArray(out,compList);
+  //Array<ConfigComputation> comp = PushArray(out,compList);
+#endif
+
+  // ============================================================================
+  if(extraHead){
+    extraTail->next = stmtTail;
+    stmtHead = extraHead;
+  }
   
   // Pack state related data ====================================================
   if(!Empty(structElems)){
@@ -1734,11 +1873,16 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
     func->v.params = params;
     func->v.structs = PushArray(out,structList);
     func->v.returnType = isState ? PushString(out,"%.*s_Struct",UN(func->v.name)) : String("void");
-    func->v.extraComputations = comp;
+    //func->v.extraComputations = comp;
   }
   func->v.debug = debug;
   func->v.sim = sim;
   func->v.mergeDeclarationToActivate = mergeDeclarationToActivate;
+
+  if(env->anyError){
+    // TODO: For now we immediatly exit on error
+    exit(-1);
+  }
 
   return func;
 }
@@ -2062,10 +2206,10 @@ COM_Module COM_InstantiateModule(SP_Node* moduleDef,String serializedName,Array<
 
   Assert(moduleDef->type = SP_Type_MODULE_DECL);
 
-#if 1
-  String repr = SP_Repr(moduleDef,temp);
-  printf("%.*s\n",UN(repr));
-#endif
+  if(COM_DEBUG_PRINT){
+    String repr = SP_Repr(moduleDef,temp);
+    printf("%.*s\n",UN(repr));
+  }
   
   DEBUG_TOP(serializedName);
 
@@ -2154,7 +2298,7 @@ COM_Ent* COM_PushEnt(COM_Env* env,String name,COM_EntType type){
 
   LL_Append(env->entHead,env->entTail,next,res);
 
-  printf("Added entity: %.*s\n",UN(name));
+  if(COM_DEBUG_PRINT) printf("Added entity: %.*s\n",UN(name));
 
   // TODO: Error report on trying to insert out.
 

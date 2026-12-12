@@ -159,10 +159,6 @@ AddressAccess* ReplaceVariables(AddressAccess* in,TrieMap<String,SYM_Expr>* varR
 
 CodeNode* EmitStatements(AccessAndType access,Simplifier* simple,Arena* out,InstantiateOptions options);
 
-// Helpers ====================================================================
-
-
-
 // ======================================
 // LoopLinearSumTerm handling
 
@@ -183,5 +179,3 @@ CompiledAccess CompileAccess(LoopLinearSum* access,SYM_Expr dutyDiv,Arena* out);
 InstantiateResult InstantiateIndividualAssignments(AddressAccess* access,int maxLoops,InstantiateOptions options,Arena* out);
 
 #endif
-
-AddressAccess* CompileAddressGen2(Array<AddressGenForDef2> loops,SYM_Expr addrExpr);

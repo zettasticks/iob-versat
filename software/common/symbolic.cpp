@@ -237,7 +237,7 @@ SYM_Type GetType(SYM_Expr in){
   return GetType(node);
 }
 
-bool IsLiteral(SYM_Expr in){
+bool SYM_IsLiteral(SYM_Expr in){
   bool res = (GetType(in) == SYM_Type_LITERAL);
   return res;
 }
@@ -264,8 +264,8 @@ int LiteralValue(SYM_Node* in){
   return res;
 }
 
-int LiteralValue(SYM_Expr in){
-  Assert(IsLiteral(in));
+int SYM_GetLiteralVal(SYM_Expr in){
+  Assert(SYM_IsLiteral(in));
 
   return LiteralValue(in.node);
 }
@@ -503,8 +503,8 @@ int Compare(SYM_Expr left,SYM_Expr right){
   } break;
 
   case SYM_Type_LITERAL:{
-    int leftLit = LiteralValue(left);
-    int rightLit = LiteralValue(right);
+    int leftLit = SYM_GetLiteralVal(left);
+    int rightLit = SYM_GetLiteralVal(right);
     
     return rightLit - leftLit;
   } break;
@@ -691,9 +691,9 @@ SYM_Expr DoAdd(SYM_Expr left,SYM_Expr right){
     return left;
   }
 
-  if(IsLiteral(left) && IsLiteral(right)){
-    int leftVal = LiteralValue(left);
-    int rightVal = LiteralValue(right);
+  if(SYM_IsLiteral(left) && SYM_IsLiteral(right)){
+    int leftVal = SYM_GetLiteralVal(left);
+    int rightVal = SYM_GetLiteralVal(right);
 
     return GetOrAllocateLiteral(leftVal + rightVal);
   }
@@ -760,9 +760,9 @@ SYM_Expr DoMul(SYM_Expr left,SYM_Expr right){
   if(IsLiteralMinusOne(left)){
     return Negate(right);
   }
-  if(IsLiteral(left) && IsLiteral(right)){
-    int topLit = LiteralValue(left);
-    int bottomLit = LiteralValue(right);
+  if(SYM_IsLiteral(left) && SYM_IsLiteral(right)){
+    int topLit = SYM_GetLiteralVal(left);
+    int bottomLit = SYM_GetLiteralVal(right);
 
     return GetOrAllocateLiteral(topLit * bottomLit);
   }
@@ -838,9 +838,9 @@ SYM_Expr DoDiv(SYM_Expr top,SYM_Expr bottom){
     return Negate(top);
   }
 
-  if(IsLiteral(top) && IsLiteral(bottom)){
-    int topLit = LiteralValue(top);
-    int bottomLit = LiteralValue(bottom);
+  if(SYM_IsLiteral(top) && SYM_IsLiteral(bottom)){
+    int topLit = SYM_GetLiteralVal(top);
+    int bottomLit = SYM_GetLiteralVal(bottom);
 
     if(bottomLit != 0 && topLit % bottomLit == 0){
       return GetOrAllocateLiteral(topLit / bottomLit);
@@ -880,7 +880,11 @@ SYM_Expr DoDiv(SYM_Expr top,SYM_Expr bottom){
 }
 
 SYM_Expr DoMod(SYM_Expr top,SYM_Expr bottom){
-  // TODO: Need to add normalization stuff
+  if(SYM_IsLiteral(top) && SYM_IsLiteral(bottom)){
+    int t = SYM_GetLiteralVal(top);
+    int b = SYM_GetLiteralVal(bottom);
+    return SYM_Lit(t % b);
+  }
 
   return GetOrAllocateOp(SYM_Type_MOD,top,bottom);
 }
@@ -957,31 +961,55 @@ SYM_Expr operator||(SYM_Expr left,SYM_Expr right){
 }
 
 SYM_Expr operator>(SYM_Expr first,SYM_Expr second){
+  if(SYM_IsLiteral(first) && SYM_IsLiteral(second)){
+    return SYM_Lit((SYM_GetLiteralVal(first) > SYM_GetLiteralVal(second)) ? 1 : 0);
+  }
+  
   SYM_Expr res = GetOrAllocateComp(SYM_CompType_GT,first,second);
   return res;
 }
 
 SYM_Expr operator<(SYM_Expr first,SYM_Expr second){
+  if(SYM_IsLiteral(first) && SYM_IsLiteral(second)){
+    return SYM_Lit((SYM_GetLiteralVal(first) < SYM_GetLiteralVal(second)) ? 1 : 0);
+  }
+
   SYM_Expr res = GetOrAllocateComp(SYM_CompType_LT,first,second);
   return res;
 }
 
 SYM_Expr operator>=(SYM_Expr first,SYM_Expr second){
+  if(SYM_IsLiteral(first) && SYM_IsLiteral(second)){
+    return SYM_Lit((SYM_GetLiteralVal(first) >= SYM_GetLiteralVal(second)) ? 1 : 0);
+  }
+
   SYM_Expr res = GetOrAllocateComp(SYM_CompType_GE,first,second);
   return res;
 }
 
 SYM_Expr operator<=(SYM_Expr first,SYM_Expr second){
+  if(SYM_IsLiteral(first) && SYM_IsLiteral(second)){
+    return SYM_Lit((SYM_GetLiteralVal(first) <= SYM_GetLiteralVal(second)) ? 1 : 0);
+  }
+
   SYM_Expr res = GetOrAllocateComp(SYM_CompType_LE,first,second);
   return res;
 }
 
 SYM_Expr operator==(SYM_Expr first,SYM_Expr second){
+  if(SYM_IsLiteral(first) && SYM_IsLiteral(second)){
+    return SYM_Lit((SYM_GetLiteralVal(first) == SYM_GetLiteralVal(second)) ? 1 : 0);
+  }
+
   SYM_Expr res = GetOrAllocateComp(SYM_CompType_EQ,first,second);
   return res;
 }
 
 SYM_Expr operator!=(SYM_Expr first,SYM_Expr second){
+  if(SYM_IsLiteral(first) && SYM_IsLiteral(second)){
+    return SYM_Lit((SYM_GetLiteralVal(first) != SYM_GetLiteralVal(second)) ? 1 : 0);
+  }
+
   SYM_Expr res = GetOrAllocateComp(SYM_CompType_EQ,first,second);
   res = Negate(res);
   return res;
@@ -990,8 +1018,8 @@ SYM_Expr operator!=(SYM_Expr first,SYM_Expr second){
 #endif
 
 SYM_Expr SYM_Max(SYM_Expr left,SYM_Expr right){
-  if(IsLiteral(left) && IsLiteral(right)){
-    return SYM_Lit(MAX(LiteralValue(left),LiteralValue(right)));
+  if(SYM_IsLiteral(left) && SYM_IsLiteral(right)){
+    return SYM_Lit(MAX(SYM_GetLiteralVal(left),SYM_GetLiteralVal(right)));
   }
 
   return GetOrAllocateFunc(SYM_Func_MAX,left,right);
@@ -1023,8 +1051,8 @@ SYM_Expr SYM_PosMax(SYM_Expr leftIn,SYM_Expr rightIn){
     return left;
   }
 
-  if(IsLiteral(left) && IsLiteral(right)){
-    return SYM_Lit(MAX(LiteralValue(left),LiteralValue(right)));
+  if(SYM_IsLiteral(left) && SYM_IsLiteral(right)){
+    return SYM_Lit(MAX(SYM_GetLiteralVal(left),SYM_GetLiteralVal(right)));
   }
 
   return GetOrAllocateFunc(SYM_Func_POSMAX,right,SYM_Nil);
@@ -1035,6 +1063,12 @@ SYM_Expr SYM_Align(SYM_Expr left,SYM_Expr right){
 }
 
 SYM_Expr SYM_FloorDiv(SYM_Expr top,SYM_Expr bottom){
+  if(SYM_IsLiteral(top) && SYM_IsLiteral(bottom)){
+    int t = SYM_GetLiteralVal(top);
+    int b = SYM_GetLiteralVal(bottom);
+    return SYM_Lit(t / b);
+  }
+
   return GetOrAllocateFunc(SYM_Func_FLOOR_DIV,top,bottom);
 }
 
@@ -1099,7 +1133,7 @@ SYM_Expr SYM_Replace(SYM_Expr expr,TrieMap<SYM_Expr,SYM_Expr>* replacements){
     return res;
   };
   
-  SYM_Expr replaced = Recurse(Recurse,expr);
+  SYM_Expr replaced = SYM_Reduce(Recurse(Recurse,expr));
   return replaced;
 }
 
@@ -1112,7 +1146,8 @@ SYM_Expr SYM_Replace(SYM_Expr expr,TrieMap<String,SYM_Expr>* replacements){
     map->Insert(SYM_Var(p.first),p.second);
   }
 
-  return SYM_Replace(expr,map);
+  SYM_Expr res = SYM_Reduce(SYM_Replace(expr,map));
+  return res;
 }
 
 SYM_Expr SYM_Replace(SYM_Expr expr,SYM_Expr toReplace,SYM_Expr replacement){
@@ -1121,7 +1156,8 @@ SYM_Expr SYM_Replace(SYM_Expr expr,SYM_Expr toReplace,SYM_Expr replacement){
   auto map = PushTrieMap<SYM_Expr,SYM_Expr>(temp);
   map->Insert(toReplace,replacement);
 
-  return SYM_Replace(expr,map);
+  SYM_Expr res = SYM_Reduce(SYM_Replace(expr,map));
+  return res;
 }
 
 SYM_Expr ParseSYM_Expr(Parser* parser,int bindingPower = -1){
@@ -1713,8 +1749,8 @@ SYM_Expr NormalizeLiterals(SYM_Expr in){
       SYM_Expr& s = children[i];
       s = NormalizeLiterals(s);
 
-      if(IsLiteral(s)){
-        literalAccum += LiteralValue(s);
+      if(SYM_IsLiteral(s)){
+        literalAccum += SYM_GetLiteralVal(s);
         seen[i] = true;
       } else {
         SYM_MultPartition part = GetMultPartition(s,temp);
@@ -1754,8 +1790,8 @@ SYM_Expr NormalizeLiterals(SYM_Expr in){
       SYM_Expr& s = children[i];
       SYM_Expr n = NormalizeLiterals(s);
 
-      if(IsLiteral(n)){
-        literalAccum *= LiteralValue(n);
+      if(SYM_IsLiteral(n)){
+        literalAccum *= SYM_GetLiteralVal(n);
       } else {
         accumNonLiteral = DoMul(accumNonLiteral,n);
       }
@@ -1979,8 +2015,13 @@ SYM_Expr SYM_Derivate(SYM_Expr expr,String var){
       return firstDerive;
     } break;
     case SYM_Type_COMP:{
-      // TODO: Realistically we cannot do this, right?
-      NOT_IMPLEMENTED();
+      // nocheckin: TODO: The reason that we are hitting this is because I changed the config functions
+      //                  from generating the extra variables and assignments and now embed the entire logic 
+      //                  directly inside the expressions.
+      //                  This means that the derivate function needs to handle comp directives. We assume that
+      //                  a comp result is always a number and therefore the derivative is always gonna be 0.
+
+      return SYM_0;
     } break;
     case SYM_Type_FUNC:{
       // TODO: Do we actually implement this?
@@ -2327,12 +2368,13 @@ SYM_EvaluateResult SYM_ConstantEvaluate(SYM_Expr top,Array<SYM_Pair> varValues){
     case SYM_Type_FUNC:{
       res = 0;
 
-      SWITCH(node->funcType){
+      FULL_SWITCH(node->funcType){
+      case SYM_Func_NIL: ENTER_DEBUG(); break;
       case SYM_Func_POSMAX:{
         Value first = Recurse(Recurse,node->first);
         Value second = Recurse(Recurse,node->second);
 
-        res = MAX(first.val,second.val);
+        res = MAX(0,MAX(first.val,second.val));
         isInvalid = first.isInvalid || second.isInvalid;
       } break;
       case SYM_Func_WRAPPER:{
@@ -2347,8 +2389,28 @@ SYM_EvaluateResult SYM_ConstantEvaluate(SYM_Expr top,Array<SYM_Pair> varValues){
         nonConstantValue = true;
         isInvalid = true;
       } break;
-      default: NOT_IMPLEMENTED();
-      }
+      case SYM_Func_MAX:{
+        Value first = Recurse(Recurse,node->first);
+        Value second = Recurse(Recurse,node->second);
+
+        res = MAX(first.val,second.val);
+        isInvalid = first.isInvalid || second.isInvalid;
+      } break;
+      case SYM_Func_ALIGN:{
+        isInvalid = 1;
+      } break;
+      case SYM_Func_FLOOR_DIV:{
+        Value first = Recurse(Recurse,node->first);
+        Value second = Recurse(Recurse,node->second);
+
+        if(second.val != 0){
+          res = first.val / second.val;
+          isInvalid = first.isInvalid || second.isInvalid;
+        } else {
+          isInvalid = 1;
+        }
+      } break;
+    }
     } break;
     case SYM_Type_COMP:{
       Value first = Recurse(Recurse,node->first);
@@ -2566,15 +2628,90 @@ SYM_Expr SYM_Reduce(SYM_Expr in){
   SYM_Expr res = in;
   FULL_SWITCH(node->type){
   case SYM_Type_NIL:
-  case SYM_Type_MOD:
-  case SYM_Type_DIV:
-  case SYM_Type_MUL:
-  case SYM_Type_SUM:
-  case SYM_Type_FUNC:
   case SYM_Type_LITERAL:
   case SYM_Type_VARIABLE:{
     // Nothing
   } break;
+
+  case SYM_Type_MOD:
+  case SYM_Type_DIV:
+  case SYM_Type_MUL:
+  case SYM_Type_SUM:{
+    SYM_Expr first = SYM_Reduce(node->first);
+    SYM_Expr second = SYM_Reduce(node->second);
+    
+    if(SYM_IsLiteral(first) && SYM_IsLiteral(second)){
+      int f = SYM_GetLiteralVal(first);
+      int s = SYM_GetLiteralVal(second);
+
+      int litVal = 0;
+      switch(node->type){
+      case SYM_Type_MOD: litVal = f % s; break;
+      case SYM_Type_DIV: if(s != 0){ litVal = f / s;} break;
+      case SYM_Type_MUL: litVal = f * s; break;
+      case SYM_Type_SUM: litVal = f + s; break;
+      }
+
+      res = SYM_Lit(litVal);
+    } else {
+      res = CondNegate(GetOrAllocateAll(node->type,node->compType,node->funcType,node->name,node->literal,first,second),isNegative);
+    }
+  } break;
+
+  case SYM_Type_FUNC:{
+    FULL_SWITCH(node->funcType){
+    case SYM_Func_NIL:{};
+    case SYM_Func_MAX:{
+      SYM_Expr first = SYM_Reduce(node->first);
+      SYM_Expr second = SYM_Reduce(node->second);
+
+      if(SYM_IsLiteral(first) && SYM_IsLiteral(second)){
+        int f = SYM_GetLiteralVal(first);
+        int s = SYM_GetLiteralVal(second);
+
+        res = CondNegate(SYM_Lit(MAX(f,s)),isNegative);
+      } else {
+        res = CondNegate(GetOrAllocateAll(node->type,node->compType,node->funcType,node->name,node->literal,first,second),isNegative);
+      }
+    } break;
+    case SYM_Func_POSMAX:{
+      SYM_Expr first = SYM_Reduce(node->first);
+      SYM_Expr second = SYM_Reduce(node->second);
+
+      if(SYM_IsLiteral(first) && SYM_IsLiteral(second)){
+        int f = SYM_GetLiteralVal(first);
+        int s = SYM_GetLiteralVal(second);
+
+        res = CondNegate(SYM_Lit(MAX(0,MAX(f,s))),isNegative);
+      } else {
+        res = CondNegate(GetOrAllocateAll(node->type,node->compType,node->funcType,node->name,node->literal,first,second),isNegative);
+      }
+    } break;
+    case SYM_Func_ALIGN:{
+      return res;
+    } break;
+    case SYM_Func_FLOOR_DIV:{
+      SYM_Expr first = SYM_Reduce(node->first);
+      SYM_Expr second = SYM_Reduce(node->second);
+
+      if(SYM_IsLiteral(first) && SYM_IsLiteral(second) && SYM_GetLiteralVal(second) != 0){
+        int f = SYM_GetLiteralVal(first);
+        int s = SYM_GetLiteralVal(second);
+
+        res = CondNegate(SYM_Lit(f / s),isNegative);
+      } else {
+        res = CondNegate(GetOrAllocateAll(node->type,node->compType,node->funcType,node->name,node->literal,first,second),isNegative);
+      }
+    } break;
+    case SYM_Func_WRAPPER:{
+      return res;
+    } break;
+    case SYM_Func_DUTY:{
+      return res;
+    } break;
+  }
+  } break;
+
   case SYM_Type_AND:{
     SYM_Expr first = SYM_Reduce(node->first);
     SYM_Expr second = SYM_Reduce(node->second);

@@ -320,6 +320,7 @@ struct COM_RangeValues{
 
 enum COM_StmtType{
   COM_StmtType_NIL,
+  COM_StmtType_DECLARE,
   COM_StmtType_ASSIGN_VALUE,
   COM_StmtType_ASSIGN_EXPR,
   COM_StmtType_ADDR_GEN,
@@ -331,6 +332,10 @@ struct COM_Stmt{
   COM_StmtType type;
 
   union {
+    struct {
+      String lhsName;
+      SYM_Expr expr;
+    } asDeclare;
     struct {
       HIER_Name lhs;
       HIER_Name rhs;
@@ -404,7 +409,7 @@ struct COM_Function{
   COM_Stmt* stmts;
   Array<COM_Struct> structs;
   String returnType;
-  Array<ConfigComputation> extraComputations;
+  //Array<ConfigComputation> extraComputations;
   FUDeclaration* mergeDeclarationToActivate;
   bool debug;
   bool sim;
@@ -501,7 +506,7 @@ COM_GenName COM_GetValidName(COM_Unit* unitStart,String nameFormat,int index,Are
 // ======================================
 // Constant expressions and computations
 
-SYM_Expr           COM_SymbolicFromExpression(COM_Env* env,SP_Node* expr);
+SYM_Expr           COM_SymbolicFromExpressionOrNil(COM_Env* env,SP_Node* expr);
 COM_ConstantResult COM_ComputeConstantValue(COM_Env* env,SP_Node* expr);
 
 // ======================================

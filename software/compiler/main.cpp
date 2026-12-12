@@ -12,6 +12,15 @@
   Stuff:
   - StringBuilder -> Write to file and Template helpers instead of double copy.
 
+  AddressGen:
+  - Compiling statements at codeGen time is kinda weird. Want to generate at compile time if possible.
+
+  Symbolic:
+  - More than constant values, should be able to make decisions about statements like ex: "(var1 < var1)"
+  
+  
+  
+
 */
 
 int CopyFileGroup(Array<FileContent> fileGroup,String filepathBase,bool flattenedDirs,FilePurpose purpose){
