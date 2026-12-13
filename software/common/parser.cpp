@@ -1,6 +1,6 @@
 #include "parser.hpp"
 #include "filesystem.hpp"
-#include "utilsCore.hpp"
+#include "utils.hpp"
 #include "debug.hpp"
 
 #include "parser_meta.hpp"
@@ -274,7 +274,20 @@ Token Parser::ExpectNext(TokenType type,ParsingOptions opts){
     String typeRepr = PushRepr(temp,type);
     String repr = PARSE_PushDebugRepr(temp,tok);
     String error = PushString(temp,"Unexpected token. Expected type: %.*s , Got: %.*s",UN(typeRepr),UN(repr));
-    String pointing = PushPointingString(temp,loc.column,tok.val.size);
+
+    String pointing = {};
+    {
+      StringBuilder* builder = StartString(temp);
+
+      for(int i = 0; i < loc.column; i++){
+        builder->PushString(" ");
+      }
+      for(int i = 0; i < tok.val.size; i++){
+        builder->PushString("^");
+      }
+
+      pointing = PushString(temp,builder);
+    }
 
     auto b = StartString(temp);
 
@@ -681,7 +694,7 @@ Token ParseCString(const char* start,const char* end){
   };
 
   // TODO: Not doing anything with this but we could report as error if we define a token type for unterminated escape sequences (like we do with unterminated comments).
-  IGNORE_UNUSED bool unterminatedEscapeSequence = false;
+  UNUSED bool unterminatedEscapeSequence = false;
 
   for(; ptr < end; ){
     const char* loopStart = ptr;

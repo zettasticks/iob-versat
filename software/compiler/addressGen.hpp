@@ -1,7 +1,6 @@
 #pragma once
 
 #include "utils.hpp"
-#include "memory.hpp"
 
 #include "symbolic.hpp"
 #include "parser.hpp"
@@ -18,16 +17,8 @@ struct CAST;
 
 // NOTE: Majority of the approach taken in relation to memory allocations and how much we mutate data is not final, we do not care about things like that currently. More important is to start making the code correct and producing the correct data and later we can rewrite the code to be better in this aspect if needed.
 
-struct AddressGenForDef{
-  Token loopVariable;
-  MathExpression* startSym;
-  MathExpression* endSym;
-};
-
-
-// nocheckin
 struct SP_Node;
-struct AddressGenForDef2{
+struct AddressGenForDef{
   String loopVariable;
   SYM_Expr startSym;
   SYM_Expr endSym;
@@ -146,7 +137,7 @@ void   Print(AddressAccess* access);
 // ======================================
 // Compilation 
 
-AddressAccess* CompileAddressGen(Array<AddressGenForDef2> loops,SYM_Expr addr);
+AddressAccess* CompileAddressGen(Array<AddressGenForDef> loops,SYM_Expr addr);
 
 // ======================================
 // Manipulation

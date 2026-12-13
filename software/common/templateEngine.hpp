@@ -2,6 +2,24 @@
 
 #include "utils.hpp"
 
+enum ValueType{
+  ValueType_NIL,
+  ValueType_NUMBER,
+  ValueType_STRING,
+  ValueType_BOOLEAN
+};
+
+struct Value{
+  ValueType type;
+
+  union{
+    bool boolean;
+    char ch;
+    i64 number;
+    String str;
+  };
+};
+
 Value MakeValue();
 Value MakeValue(int number);
 Value MakeValue(i64 number);

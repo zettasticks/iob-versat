@@ -360,7 +360,7 @@ struct COM_Stmt{
 
       // TODO: This is a bit forced as we need the extra loops data to properly implement the address gen stuff.
       // NOTE: Needed for hierarchical  
-      Array<AddressGenForDef2> accessLoops;
+      Array<AddressGenForDef> accessLoops;
       SYM_Expr accessExpr;
     } asAddr;
   };

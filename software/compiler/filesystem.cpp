@@ -1,11 +1,7 @@
 #include "filesystem.hpp"
-#include "memory.hpp"
 #include "utils.hpp"
 
 #include <dirent.h>
-
-//#include "embeddedData.hpp"
-#include "utilsCore.hpp"
 
 #include "filesystem_meta.hpp"
 
@@ -87,7 +83,7 @@ struct {
 
 String PushFile(Arena* out,FILE* file){
   String res;
-  long int size = GetFileSize(file);
+  long int size = OS_GetFileSize(file);
 
   AlignArena(out,alignof(void*));
 
@@ -155,7 +151,7 @@ FILE* OpenFileAndCreateDirectories(String path,const char* format,FilePurpose pu
     if(path[i] == '/'){
       DIR* dir = opendir(buffer);
       if(!dir && errno == ENOENT){
-        MakeDirectory(buffer);
+        OS_MakeDirectory(buffer);
       }
       if(dir){
         closedir(dir);
@@ -195,7 +191,7 @@ FileContent GetContentsOfFile(String filepath,FilePurpose purpose){
   String savedPath = PushString(FILE_State.arena,filepath);
 
   FileContent toInsert = {};
-  toInsert.fileName = GetFilename(savedPath);
+  toInsert.fileName = OS_GetFilename(savedPath);
   toInsert.originalRelativePath = "";
   toInsert.commonFolder = "";
   toInsert.state = FileContentState_OK;

@@ -1,7 +1,6 @@
 #pragma once
 
-#include "utilsCore.hpp"
-#include "memory.hpp"
+#include "utils.hpp"
 
 struct FUDeclaration;
 struct SymbolicExpression;
@@ -67,8 +66,6 @@ Options DefaultOptions(Arena* out);
 extern Options globalOptions;
 extern DebugState globalDebug;
 extern Arena* globalPermanent;
-
-extern Pool<FUDeclaration> globalDeclarations;
 
 // ============================================================================
 // Global Readonly (after init)

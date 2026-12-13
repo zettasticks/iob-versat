@@ -9,7 +9,6 @@
 #include "symbolic.hpp"
 #include "templateEngine.hpp"
 #include "utils.hpp"
-#include "utilsCore.hpp"
 #include "verilogParsing.hpp"
 
 #include "addressGen.hpp"

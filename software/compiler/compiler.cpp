@@ -1168,8 +1168,8 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
   } else {
     for(Work* work = equalHead; work; work = work->next){
       // Pack loops =================================================================
-      auto genLoopList = PushList<AddressGenForDef2>(temp);
-      auto forLoopList = PushList<AddressGenForDef2>(temp);
+      auto genLoopList = PushList<AddressGenForDef>(temp);
+      auto forLoopList = PushList<AddressGenForDef>(temp);
 
       for(Work* ptr = work->parent; ptr; ptr = ptr->parent){
         SP_Node* forLoop = ptr->node;
@@ -1184,7 +1184,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
         SP_Node* start = rangeExpr->childs;
         SP_Node* end = rangeExpr->childs->next;
 
-        AddressGenForDef2* loop = {};
+        AddressGenForDef* loop = {};
         if(forLoop->type == SP_Type_GEN_LOOP){
           loop = genLoopList->PushElem();
         } else {
@@ -1212,8 +1212,8 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
           }
         }
       }
-      Array<AddressGenForDef2> genLoops = PushArray(temp,genLoopList);
-      Array<AddressGenForDef2> forLoops = PushArray(out,forLoopList);
+      Array<AddressGenForDef> genLoops = PushArray(temp,genLoopList);
+      Array<AddressGenForDef> forLoops = PushArray(out,forLoopList);
 
       ReverseInPlace(genLoops);
       ReverseInPlace(forLoops);
@@ -1224,7 +1224,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
       Array<int> genEnd   = PushArray<int>(temp,genLoops.size);
       bool genError = 0;
       for(int i = 0; i <  genLoops.size; i++){
-        AddressGenForDef2 loop  =  genLoops[i];
+        AddressGenForDef loop  =  genLoops[i];
         COM_ConstantResult start = COM_ComputeConstantValue(env,loop.startNode);
         COM_ConstantResult end   = COM_ComputeConstantValue(env,loop.endNode);
 
@@ -1252,7 +1252,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
 
         // Push gen values ============================================================
         for(int i = 0; i < genLoopSize; i++){
-          AddressGenForDef2 loopInfo = genLoops[i];
+          AddressGenForDef loopInfo = genLoops[i];
           int value = gen[i];
         
           COM_Ent* ent = COM_PushEnt(env,loopInfo.loopVariable,COM_EntType_GEN_VAR);
@@ -1260,7 +1260,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
         }
 
         // Push loop variables in entity ==============================================
-        for(AddressGenForDef2& loop : forLoops){
+        for(AddressGenForDef& loop : forLoops){
           // TODO: We need to do these calculations in here since the loop expressions might depend on 
           //       gen values.
           loop.startSym = COM_SymbolicFromExpressionOrNil(env,loop.startNode);
@@ -1388,7 +1388,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
 
               // Compute true loops =========================================================
               int trueLoopSize = forLoops.size + node->asAddr.accessLoops.size;
-              Array<AddressGenForDef2> trueLoops = PushArray<AddressGenForDef2>(out,trueLoopSize);
+              Array<AddressGenForDef> trueLoops = PushArray<AddressGenForDef>(out,trueLoopSize);
               int index = 0;
               for(int i = 0; i < forLoops.size; i++){
                 trueLoops[index++] = forLoops[i];

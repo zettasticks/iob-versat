@@ -9,7 +9,6 @@
 #include "symbolic.hpp"
 #include "declaration.hpp"
 #include "utils.hpp"
-#include "utilsCore.hpp"
 
 #include "CEmitter.hpp"
 #include "versatSpecificationParser.hpp"

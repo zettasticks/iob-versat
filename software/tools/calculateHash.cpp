@@ -1,8 +1,6 @@
 #include <cstdio>
 
-#include "memory.hpp"
 #include "utils.hpp"
-#include "utilsCore.hpp"
 #include "parser.hpp"
 
 Arena arenaInst;
@@ -21,7 +19,7 @@ String PushFile(Arena* arena,String path){
   const char* asCStr = StaticFormat("%.*s",UN(path));
   FILE* file = fopen(asCStr,"r");
 
-  long int size = GetFileSize(file);
+  long int size = OS_GetFileSize(file);
 
   AlignArena(arena,alignof(void*));
 

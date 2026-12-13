@@ -223,6 +223,17 @@ int main(int argc,char* argv[]){
   
   Arena* perm = globalPermanent;
 
+  // nocheckin
+  if(0){
+    BitArray t = BitArray_From_BinaryString("001",perm);
+    String res = Base64_From_BitArray(t,perm);
+
+    BitArray d = BitArray_From_Base64(res,4,perm);
+
+    printf("%.*s\n",UN(res));
+    return 0;
+  }
+
   // Init common stuff before compiler stuff.
   SYM_Init();
   TE_Init();

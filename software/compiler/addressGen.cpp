@@ -3,23 +3,21 @@
 #if 1
 
 #include "globals.hpp"
-#include "memory.hpp"
 #include "symbolic.hpp"
 #include "utils.hpp"
-#include "utilsCore.hpp"
 #include "versatSpecificationParser.hpp"
 #include "CEmitter.hpp"
 
 // ======================================
 // Compilation 
 
-AddressAccess* CompileAddressGen(Array<AddressGenForDef2> loops,SYM_Expr addr){
+AddressAccess* CompileAddressGen(Array<AddressGenForDef> loops,SYM_Expr addr){
   Arena* out = globalPermanent;
   TEMP_REGION(temp,out);
   
   auto loopVarBuilder = PushList<String>(temp);
   for(int i = 0; i < loops.size; i++){
-    AddressGenForDef2 loop = loops[i];
+    AddressGenForDef loop = loops[i];
 
     *loopVarBuilder->PushElem() = PushString(temp,loop.loopVariable);
   }
@@ -32,7 +30,7 @@ AddressAccess* CompileAddressGen(Array<AddressGenForDef2> loops,SYM_Expr addr){
   // Builds expression for the internal address which is basically just a multiplication of all the loops sizes
   SYM_Expr loopExpression = SYM_1;
   for(int i = 0; i < loops.size; i++){
-    AddressGenForDef2 loop = loops[i];
+    AddressGenForDef loop = loops[i];
     // TODO: Handle parsing errors
     SYM_Expr start = loop.startSym;
     loopEnd[i] = loop.endSym;
@@ -65,7 +63,7 @@ AddressAccess* CompileAddressGen(Array<AddressGenForDef2> loops,SYM_Expr addr){
 
     SYM_Expr term = SYM_Factor(fullExpr,SYM_Var(var));
 
-    AddressGenForDef2 loop = loops[i];
+    AddressGenForDef loop = loops[i];
     
     LoopLinearSum* sum = PushLoopLinearSumSimpleVar(loop.loopVariable,term,SYM_0,loopEnd[i],temp);
     expr = AddLoopLinearSum(sum,expr,temp);

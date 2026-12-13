@@ -22,9 +22,7 @@
 #include <link.h>
 
 #include "parser.hpp"
-#include "memory.hpp"
 #include "utils.hpp"
-#include "utilsCore.hpp"
 
 struct Addr2LineConnection{
   int writePipe;

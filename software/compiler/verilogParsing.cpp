@@ -4,9 +4,8 @@
 
 #include "filesystem.hpp"
 #include "globals.hpp"
-#include "memory.hpp"
 #include "templateEngine.hpp"
-#include "utilsCore.hpp"
+#include "utils.hpp"
 
 #include "symbolic.hpp"
 

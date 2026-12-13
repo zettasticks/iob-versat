@@ -9,7 +9,7 @@
 #include "globals.hpp"
 #include "textualRepresentation.hpp"
 #include "symbolic.hpp"
-#include "utilsCore.hpp"
+#include "utils.hpp"
 
 // TODO: Bad approach to muxing stuff.
 String muxTypeName = "Mux8";

@@ -4,11 +4,9 @@
 #include "debug.hpp"
 #include "declaration.hpp"
 #include "globals.hpp"
-#include "memory.hpp"
 #include "symbolic.hpp"
 #include "templateEngine.hpp"
 #include "utils.hpp"
-#include "utilsCore.hpp"
 #include "userConfigs.hpp"
 
 #include "parser.hpp"

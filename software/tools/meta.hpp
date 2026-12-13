@@ -407,7 +407,7 @@ inline bool operator==(String first,String second){
    return true;
 }
 
-long int GetFileSize(FILE* file){
+long int OS_GetFileSize(FILE* file){
   long int mark = ftell(file);
 
   fseek(file,0,SEEK_END);
@@ -420,7 +420,7 @@ long int GetFileSize(FILE* file){
 
 String PushFile(Arena* out,FILE* file){
   String res = {};
-  long int size = GetFileSize(file);
+  long int size = OS_GetFileSize(file);
 
   AlignArena(out,alignof(void*));
 

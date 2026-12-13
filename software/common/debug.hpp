@@ -27,7 +27,6 @@ void SetDebugSignalHandler(SignalHandler func);
 
 // NOTE: Main is index 0, CollectStackTrace is not in the results.
 Array<Location> CollectStackTrace(Arena* out,int offset = 1);
-void PrintStacktrace();
 
 struct LocationNode{
   LocationNode* next;

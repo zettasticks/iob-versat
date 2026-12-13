@@ -24,8 +24,7 @@ Options DefaultOptions(Arena* out){
   res.generateFSTFormat = 1;
 #endif
   
-  res.debugPath = PushString(out,"%s/debug",GetCurrentDirectory()); // By default
-  PushNullByte(out);
+  res.debugPath = PushString(out,"%s/debug",OS_GetCurrentDirectory()); // By default
   
   return res;
 }

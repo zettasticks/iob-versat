@@ -538,7 +538,7 @@ void CEmitter::IfOrElseIfFromExpression(){
 }
 
 void CEmitter::StartExpression(){
-  Assert2(expressionList == nullptr,"Already inside an expression, likely an error");
+  Assert(expressionList == nullptr && "Already inside an expression, likely an error");
   
   expressionList = PushList<CExpr>(castArena);
 }

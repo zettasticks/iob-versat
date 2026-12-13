@@ -1,8 +1,6 @@
 #include "symbolic.hpp"
 //#include "globals.hpp"
-#include "memory.hpp"
 #include "utils.hpp"
-#include "utilsCore.hpp"
 
 #include "parser.hpp"
 #include <cstdint>
@@ -519,13 +517,13 @@ int Compare(SYM_Expr left,SYM_Expr right){
       return -1;
     }
     if(leftNeg && rightNeg){
-      return Compare(leftVar,rightVar);
+      return CompareStringOrdered(leftVar,rightVar);
     }
     if(!leftNeg && rightNeg){
       return 1;
     }
     if(!leftNeg && !rightNeg){
-      return Compare(leftVar,rightVar);
+      return CompareStringOrdered(leftVar,rightVar);
     }
   } break;
   case SYM_Type_SUM: {

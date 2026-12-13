@@ -115,7 +115,7 @@ String PushDebugPath(Arena* out,String folderName,String fileName){
     fullFolderPath = StaticFormat("%.*s/%.*s",UN(globalOptions.debugPath),UN(folderName));
   }
 
-  CreateDirectories(fullFolderPath);
+  OS_CreateDirectories(fullFolderPath);
   String path = PushString(out,"%s/%.*s",fullFolderPath,UN(fileName));
   
   return path;
