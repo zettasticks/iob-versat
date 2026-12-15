@@ -364,6 +364,8 @@ SYM_Expr COM_SymbolicFromExpressionOrNil(COM_Env* env,SP_Node* node){
         }
 
         if(!found){
+          
+
 #if 1
           bool funcFound = 0;
 
@@ -373,65 +375,111 @@ SYM_Expr COM_SymbolicFromExpressionOrNil(COM_Env* env,SP_Node* node){
             funcFound = 1;
             SYM_Expr trueStart = args[0];
             SYM_Expr trueEnd = args[1];
-            SYM_Expr count = args[2];
+            SYM_Expr nUnits = args[2];
             SYM_Expr index = args[3];
 
             //CheckIfUsed(trueStart);
             //CheckIfUsed(trueEnd);
             //CheckIfUsed(count);
             //CheckIfUsed(index);
-      
+            auto b = StartString(temp);
+            b->PushString("VW_SIZE(");
+            b->PushString(SYM_Repr(trueStart,temp));
+            b->PushString(",");
+            b->PushString(SYM_Repr(trueEnd,temp));
+            b->PushString(",");
+            b->PushString(SYM_Repr(nUnits,temp));
+            b->PushString(",");
+            b->PushString(SYM_Repr(index,temp));
+            b->PushString(")");
+            String asStr = PushString(temp,b);
+
+            res = SYM_Var(asStr);
+#if 0      
             SYM_Expr trueSize = trueEnd - trueStart;
-            SYM_Expr mod = trueSize % count;
-            SYM_Expr workSize = SYM_FloorDiv(trueSize,count) + (index + SYM_1 <= mod);
+            SYM_Expr mod = trueSize % nUnits;
+            SYM_Expr workSize = SYM_FloorDiv(trueSize,nUnits) + (index + SYM_1 <= mod);
 
             varValue = SYM_Reduce(workSize);
             res = varValue;
+#endif
           }
           if(!funcFound && funcName == "RangeLow"){
             funcFound = 1;
             SYM_Expr trueStart = args[0];
             SYM_Expr trueEnd = args[1];
-            SYM_Expr count = args[2];
+            SYM_Expr nUnits = args[2];
             SYM_Expr index = args[3];
 
             //CheckIfUsed(trueStart);
             //CheckIfUsed(trueEnd);
             //CheckIfUsed(count);
             //CheckIfUsed(index);
-      
+
+            auto b = StartString(temp);
+            b->PushString("VW_LOW(");
+            b->PushString(SYM_Repr(trueStart,temp));
+            b->PushString(",");
+            b->PushString(SYM_Repr(trueEnd,temp));
+            b->PushString(",");
+            b->PushString(SYM_Repr(nUnits,temp));
+            b->PushString(",");
+            b->PushString(SYM_Repr(index,temp));
+            b->PushString(")");
+            String asStr = PushString(temp,b);
+
+            res = SYM_Var(asStr);
+
+#if 0      
             SYM_Expr trueSize = trueEnd - trueStart;
-            SYM_Expr mod = trueSize % count;
-            SYM_Expr workSize = SYM_FloorDiv(trueSize,count) + (index + SYM_1 <= mod);
+            SYM_Expr mod = trueSize % nUnits;
+            SYM_Expr workSize = SYM_FloorDiv(trueSize,nUnits) + (index + SYM_1 <= mod);
             SYM_Expr firstVal = index * workSize + mod * (mod < (index + SYM_1));
 
-            SYM_Expr final = SYM_Max(firstVal,SYM_0);
+            SYM_Expr final = SYM_Max(firstVal,trueStart);
 
             varValue = SYM_Reduce(final);
             res = varValue;
+#endif
           }
           if(!funcFound && funcName == "RangeHigh"){
             funcFound = 1;
             SYM_Expr trueStart = args[0];
             SYM_Expr trueEnd = args[1];
-            SYM_Expr count = args[2];
+            SYM_Expr nUnits = args[2];
             SYM_Expr index = args[3];
 
             //CheckIfUsed(trueStart);
             //CheckIfUsed(trueEnd);
             //CheckIfUsed(count);
             //CheckIfUsed(index);
-      
+
+            auto b = StartString(temp);
+            b->PushString("VW_HIGH(");
+            b->PushString(SYM_Repr(trueStart,temp));
+            b->PushString(",");
+            b->PushString(SYM_Repr(trueEnd,temp));
+            b->PushString(",");
+            b->PushString(SYM_Repr(nUnits,temp));
+            b->PushString(",");
+            b->PushString(SYM_Repr(index,temp));
+            b->PushString(")");
+            String asStr = PushString(temp,b);
+
+            res = SYM_Var(asStr);
+
+#if 0      
             SYM_Expr trueSize = trueEnd - trueStart;
-            SYM_Expr mod = trueSize % count;
-            SYM_Expr workSize = SYM_FloorDiv(trueSize,count) + (index + SYM_1 <= mod);
+            SYM_Expr mod = trueSize % nUnits;
+            SYM_Expr workSize = SYM_FloorDiv(trueSize,nUnits) + (index + SYM_1 <= mod);
             SYM_Expr firstVal = index * workSize + mod * (mod < (index + SYM_1));
 
-            SYM_Expr final = SYM_Max(firstVal,SYM_0);
+            SYM_Expr final = SYM_Max(firstVal,trueStart);
             SYM_Expr plusSize = final + workSize;
 
             varValue = SYM_Reduce(plusSize);
             res = varValue;
+#endif
           }
 
           if(!funcFound){

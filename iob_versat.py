@@ -112,7 +112,7 @@ class iob_versat(iob_module):
         cls.block_groups += []
 
 
-def RunVersat(versat_spec,versat_top,versat_extra,build_dir,axi_data_w,debug_path,profile,extra):
+def RunVersat(versat_spec,versat_top,versat_extra,build_dir,axi_data_w,debug_path,profile,extra: list):
     versat_dir = os.path.dirname(__file__)
 
     versat_args = ["versat",os.path.realpath(versat_spec),
@@ -134,7 +134,7 @@ def RunVersat(versat_spec,versat_top,versat_extra,build_dir,axi_data_w,debug_pat
         versat_args.append("--profile")
 
     if(extra):
-        versat_args.append(" ".join(extra))
+        versat_args += extra
 
     print(*versat_args,"\n",file=sys.stderr)
     result = None

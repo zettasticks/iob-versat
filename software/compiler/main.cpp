@@ -8,6 +8,9 @@
 
 #include "filesystem_meta.hpp"
 
+// nocheckin - Reorganize
+#include <unistd.h>
+
 /*
   Stuff:
   - StringBuilder -> Write to file and Template helpers instead of double copy.
@@ -153,6 +156,10 @@ static int parse_opt (int key, char *arg,argp_state *state){
     case 130: {
       opts->options->insertCaptureDatabusRegisters = true;
     } break;
+
+    case 131: {
+      opts->options->enterREPLMode = true;
+    } break;
       
     case 'g': opts->options->debugPath = arg; opts->options->debug = true; break;
     case 't': opts->options->topName = arg; break;
@@ -168,9 +175,10 @@ static int parse_opt (int key, char *arg,argp_state *state){
 // TODO: Better error handling
 struct argp_option options[] =
   {
-    { "debug", 128 ,0, 0, "Insert debug registers on the generated accelerator",0},
-    { "profile", 129 ,0, 0, "Insert profiling registers on the generated accelerator",0},
+    {"debug", 128 ,0, 0, "Insert debug registers on the generated accelerator",0},
+    {"profile", 129 ,0, 0, "Insert profiling registers on the generated accelerator",0},
     {"captureDatabus",130,0,0, "Insert registers to capture databus data from transfers",0},
+    {"repl", 131 ,0, 0, "Enter REPL mode, allowing outside programs the ability to interact with a live design",0},
     { 0, 'A', "Arg",   0, "Set param to value",0},
     { 0, 'b',"Size",   0, "Databus size connected to external RAM (8,16,default:32,64,128,256)",0},
     { 0, 'd', 0,       0, "Use DMA",0},
@@ -535,6 +543,90 @@ int main(int argc,char* argv[]){
   if(info.numberDatabus){
     printf("HAS_AXI:True\n");
   }
+
+#if 0
+  if(globalOptions.enterREPLMode){
+    int fd = fileno(stdin);
+    bool done = 0;
+    bool readError = 0;
+    ssize_t maxLineSize = Kilobyte(16);
+
+    char* buffer = (char*) PushBytes(temp,maxLineSize);
+    ssize_t readAmount = 0;
+    while(!done){
+      bool haveFullLine = 0;
+
+      // Read until we get a full line to process ===================================
+      while(!haveFullLine){
+        ssize_t maxAmountToRead = maxLineSize - readAmount;
+
+        if(maxAmountToRead == 0){
+          done = 1;
+          fprintf(stderr,"REPL mode reached max command size of 16 KBs. This is most likely a bug. Terminating REPL mode\n");
+          break;
+        }
+        
+        ssize_t res = read(fd,&buffer[readAmount],maxAmountToRead);
+
+        if(res == -1){
+          if(errno == EAGAIN || errno == EWOULDBLOCK){
+            continue;
+          } else {
+            done = 1;
+            fprintf(stderr,"There was an error reading the input. Exiting REPL mode\n");
+            break;
+          }
+        }
+
+        if(res == 0){
+          done = 1;
+          break; 
+        }
+
+        if(res > 0){
+          for(int i = 0; i < res; i++){
+            if(buffer[readAmount + i] == '\n'){
+              haveFullLine = 1;
+              break;
+            }
+          }
+        }
+
+        readAmount += res;
+      }
+
+      // At this point we might actually have multiple lines inside the buffer ======
+      int lineStart = 0;
+      int amountOfLinesProcessed = 0;
+      for(int i = 0; i < readAmount; i++){
+        if(buffer[i] == '\n'){
+          int newlineIndex = i;
+          int beforeNewline = newlineIndex - 1;
+          
+          String fullLine = String(&buffer[lineStart],beforeNewline - lineStart + 1);
+          // Process full line ==========================================================
+          fprintf(stderr,"GOT: %.*s\n",UN(fullLine));
+
+          // Get command, get stuff and execute
+          // LEFT HERE
+
+          // Next loop ==================================================================
+          lineStart = newlineIndex + 1;
+          amountOfLinesProcessed += 1;
+        }
+      }
+
+      // Before looping need to save any leftover ===================================
+      int lastLineStart = lineStart;
+      int amountLeftover = readAmount - lastLineStart;
+
+      if(amountLeftover > 0){
+        memmove(buffer,&buffer[lastLineStart],amountLeftover);
+        readAmount = amountLeftover;
+      }
+    }
+  }
+#endif
 
   if(globalOptions.exportInternalMemories){
     int index = 0;

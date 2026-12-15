@@ -4069,7 +4069,7 @@ SP_Node* SP_ParseConfigFunction(Parser* parser,Arena* out){
     }
   }
 
-  if(!isInherit && (type == SP_Type_FUNC_MEM || type == SP_Type_FUNC_CONFIG)){
+  if(!isInherit){
     parser->ExpectNext('(');
   
     while(!parser->Done()){
