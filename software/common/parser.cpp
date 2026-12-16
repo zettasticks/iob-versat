@@ -60,7 +60,7 @@ String PARSE_PushDebugRepr(Arena* out,Token token){
   return res;
 }
 
-Parser* StartParsing(TokenizeFunction tokenizer,String content,Arena* freeArena,ParsingOptions options){
+Parser* StartParsing(TokenizeFunction tokenizer,String content,Arena* freeArena,PARSE_Options options){
   Parser* res = PushStruct<Parser>(freeArena);
 
   res->errors = PushList<String>(freeArena);
@@ -75,7 +75,7 @@ Parser* StartParsing(TokenizeFunction tokenizer,String content,Arena* freeArena,
   return res;
 }
 
-Parser* StartParsing(TokenizeFunction tokenizer,void* tokenizerState,String content,Arena* freeArena,ParsingOptions options){
+Parser* StartParsing(TokenizeFunction tokenizer,void* tokenizerState,String content,Arena* freeArena,PARSE_Options options){
   Parser* res = PushStruct<Parser>(freeArena);
 
   res->tokenizer = tokenizer;
@@ -89,7 +89,7 @@ Parser* StartParsing(TokenizeFunction tokenizer,void* tokenizerState,String cont
   return res;
 }
 
-Token Parser::InternalConsumeToken(ParsingOptions opts){
+Token Parser::InternalConsumeToken(PARSE_Options opts){
   Token token = {};
   token.type = TokenType_EOF;
 
@@ -99,13 +99,20 @@ Token Parser::InternalConsumeToken(ParsingOptions opts){
 
     bool skip = 0;
 
-    if(!(opts & ParsingOptions_ALLOW_NEWLINE) && parsed.type == TokenType_NEWLINE){
+    if(!(opts & PARSE_Options_ALLOW_NEWLINE) && parsed.type == TokenType_NEWLINE){
       skip = 1;
     }
-    if(!(opts & ParsingOptions_ALLOW_WHITESPACE) && parsed.type == TokenType_WHITESPACE){
+    if(!(opts & PARSE_Options_ALLOW_WHITESPACE) && parsed.type == TokenType_WHITESPACE){
       skip = 1;
     }
-    if(!(opts & ParsingOptions_ALLOW_COMMENTS) && PARSE_IsComment(parsed.type)){
+    if(!(opts & PARSE_Options_ALLOW_COMMENTS) && PARSE_IsComment(parsed.type)){
+      skip = 1;
+    }
+
+    // NOTE: TokenType INVALID is a way for the Tokenizer to report a value that is not supposed to exist.
+    //       We use the Token val to store the error message.
+    if(parsed.type == TokenType_INVALID){
+      ReportError(parsed.val);
       skip = 1;
     }
     
@@ -119,7 +126,7 @@ Token Parser::InternalConsumeToken(ParsingOptions opts){
       continue;
     }
 
-    if(parsed.type == TokenType_INVALID){
+    if(parsed.type == TokenType_NIL){
       parsed.type = TokenType_EOF;
     }
 
@@ -154,7 +161,7 @@ void Parser::ReportUnexpectedToken(Token token,BracketList<TokenType> expectedLi
   ENTER_DEBUG();
 }
 
-Token Parser::NextToken(ParsingOptions opts){
+Token Parser::NextToken(PARSE_Options opts){
   Token res = InternalConsumeToken(opts);
 
   if(this->debug){
@@ -213,7 +220,7 @@ Token Parser::NextToken(ParsingOptions opts){
   return res;
 }
 
-Token Parser::PeekToken(int lookahead,ParsingOptions opts){
+Token Parser::PeekToken(int lookahead,PARSE_Options opts){
   const char* saved = this->ptr;
   
   Token res = {};
@@ -261,7 +268,7 @@ bool Parser::IfPeekToken(char singleChar,int lookahead){
   return IfPeekToken(TOK_TYPE(singleChar),lookahead);
 }
 
-Token Parser::ExpectNext(TokenType type,ParsingOptions opts){
+Token Parser::ExpectNext(TokenType type,PARSE_Options opts){
   Token tok = NextToken();
 
   if(tok.type != type){
@@ -313,7 +320,7 @@ Token Parser::ExpectNext(TokenType type,ParsingOptions opts){
   return tok;
 }
 
-Token Parser::ExpectNext(char singleChar,ParsingOptions opts){
+Token Parser::ExpectNext(char singleChar,PARSE_Options opts){
   Assert(IsCharSingleToken(singleChar));
 
   return ExpectNext(TOK_TYPE(singleChar),opts);
@@ -355,9 +362,13 @@ bool Parser::Done(){
   return false;
 }
 
-
 // ======================================
 // Type
+
+bool IsNil(Token token){
+  bool res = (token.type == TokenType_NIL);
+  return res;
+}
 
 bool PARSE_IsComment(TokenType in){
   bool res = (in == TokenType_COMMENT ||
@@ -426,7 +437,7 @@ Token ParseWhitespace(const char* start,const char* end,ParseWhitespaceOptions o
   }
 
   Token res = {};
-  res.type = (ptr > start ? TokenType_WHITESPACE : TokenType_INVALID);
+  res.type = (ptr > start ? TokenType_WHITESPACE : TokenType_NIL);
   res.val = String(start,ptr - start);
 
   return res;
@@ -436,7 +447,7 @@ Token ParseNewline(const char* start,const char* end){
   const char* ptr = start;
   char ch = *ptr;
 
-  TokenType type = TokenType_INVALID;
+  TokenType type = TokenType_NIL;
   if(ch == '\n'){
     type = TokenType_NEWLINE;
   }
@@ -509,7 +520,7 @@ Token ParseSymbols(const char* start,const char* end){
 
   char ch = *ptr;
   
-  TokenType type = TokenType_INVALID;
+  TokenType type = TokenType_NIL;
   if(ch >= TokenType_CHAR_GROUP_0_START && ch <= TokenType_CHAR_GROUP_0_LAST){
     type = TOK_TYPE(ch);
   }
@@ -524,7 +535,7 @@ Token ParseSymbols(const char* start,const char* end){
   }
 
   Token res = {};
-  res.val = String(start,(type == TokenType_INVALID ? 0 : 1));
+  res.val = String(start,(type == TokenType_NIL ? 0 : 1));
   res.type = type;
 
   return res;
@@ -541,29 +552,35 @@ Token ParseNumber(const char* start,const char* end){
   }
 
   Token res = {};
-  res.type = (ptr > start ? TokenType_NUMBER : TokenType_INVALID);
+  res.type = (ptr > start ? TokenType_NUMBER : TokenType_NIL);
   res.val = String(start,ptr - start);
 
   return res;
 }
 
-Token ParseIdentifier(const char* start,const char* end){
+Token ParseIdentifier(const char* start,const char* end,PARSE_IdentifierOptions opts){
+  auto IsValid = [opts](char ch,bool first) -> bool{
+    bool valid = IsAlpha(ch);
+
+    if(!valid && !first && IsNumeric(ch)){
+      valid = 1;
+    }
+    if((opts & PARSE_IdentifierOptions_INCLUDE_DASH) && ch == '-'){
+      valid = 1;
+    }
+
+    return valid;
+  };
+
   const char* ptr = start;
-  char ch = *ptr;
-
-  if(!IsAlpha(ch)){
-    return {};
-  }
-
-  ptr += 1;
   for(; ptr < end; ptr += 1){
-    if(!IsAlpha(*ptr) && !IsNumeric(*ptr)){
+    if(!IsValid(*ptr,ptr == start)){
       break;
-    } 
+    }
   }
 
   Token res = {};
-  res.type = (ptr > start ? TokenType_IDENTIFIER : TokenType_INVALID);
+  res.type = (ptr > start ? TokenType_IDENTIFIER : TokenType_NIL);
   res.val = String(start,ptr - start);
 
   return res;
@@ -642,7 +659,7 @@ Token ParseVerilogPreprocess(const char* start,const char* end){
   TokenType type = TokenType_VERILOG_PREPROCESS; 
 
   if(identifier.size == 0){
-    type = TokenType_INVALID;
+    type = TokenType_NIL;
   }
 
   if(identifier == "define" )             { type = TokenType_VERILOG_DEFINE; }
@@ -755,7 +772,7 @@ Token ParseCString(const char* start,const char* end){
   }
 
   Token res = {};
-  res.type = (ptr > start ? TokenType_C_STRING : TokenType_INVALID);
+  res.type = (ptr > start ? TokenType_C_STRING : TokenType_NIL);
   res.val = String(start,ptr - start);
   return res;
 }

@@ -356,7 +356,7 @@ struct COM_Stmt{
       String addrVarName;
 
       AccessAndType access;
-      SYM_Expr maxLoopSize;
+      SYM_Expr maxMemoryBitSize;
 
       // TODO: This is a bit forced as we need the extra loops data to properly implement the address gen stuff.
       // NOTE: Needed for hierarchical  
@@ -409,10 +409,14 @@ struct COM_Function{
   COM_Stmt* stmts;
   Array<COM_Struct> structs;
   String returnType;
-  //Array<ConfigComputation> extraComputations;
   FUDeclaration* mergeDeclarationToActivate;
   bool debug;
   bool sim;
+
+  // Do we try to calculate the size expressions at compile time and then store them in here to
+  // simplify calculations later?
+
+  //Array<ConfigComputation> extraComputations;
 };
 
 // What is the most raw form of storing this stuff?

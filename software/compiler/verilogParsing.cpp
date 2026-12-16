@@ -1476,7 +1476,7 @@ V_Node* V_ParseParameterList(Parser* parser,Arena* out){
     /*V_Node* range = */ V_ParseOptionalRange(parser,out);
 
     // TODO: Parse comment for special parameters
-    /* Token possibleComment = */ parser->PeekToken(0,ParsingOptions_ALLOW_COMMENTS);
+    /* Token possibleComment = */ parser->PeekToken(0,PARSE_Options_ALLOW_COMMENTS);
 
     V_ParseOptionalType(parser,out);
     /*V_Node* range = */ V_ParseOptionalRange(parser,out);
@@ -1583,14 +1583,14 @@ V_Node* V_ParsePortList(Parser* parser,Arena* out){
 V_ParseResult V_ParseVerilogFile(String unprocessed,Arena* out){
   auto VerilogTokenizer = [](const char* start,const char* end){
     Token res = {};
-    if(res.type == TokenType_INVALID) res |= ParseWhitespace(start,end);
-    if(res.type == TokenType_INVALID) res |= ParseComments(start,end);
-    if(res.type == TokenType_INVALID) res |= ParseCString(start,end);
-    if(res.type == TokenType_INVALID) res |= ParseMultiSymbol(start,end,"(*",TokenType_VERILOG_ATTRIBUTE_START);
-    if(res.type == TokenType_INVALID) res |= ParseMultiSymbol(start,end,"*)",TokenType_VERILOG_ATTRIBUTE_END);
-    if(res.type == TokenType_INVALID) res |= ParseSymbols(start,end);
+    if(IsNil(res)) res |= ParseWhitespace(start,end);
+    if(IsNil(res)) res |= ParseComments(start,end);
+    if(IsNil(res)) res |= ParseCString(start,end);
+    if(IsNil(res)) res |= ParseMultiSymbol(start,end,"(*",TokenType_VERILOG_ATTRIBUTE_START);
+    if(IsNil(res)) res |= ParseMultiSymbol(start,end,"*)",TokenType_VERILOG_ATTRIBUTE_END);
+    if(IsNil(res)) res |= ParseSymbols(start,end);
 
-    if(res.type == TokenType_INVALID){
+    if(IsNil(res)){
       V_ParsedNumber num = V_ParseNumber(start,end);
 
       if(num.bytesParsed > 0){
@@ -1756,20 +1756,20 @@ String V_PreprocessVerilogFile(String content,Array<String> includeFilepaths,Are
 
   auto Tokenizer = [](const char* start,const char* end) -> Token{
     Token res = {};
-    if(res.type == TokenType_INVALID) res |= ParseWhitespace(start,end,ParseWhitespaceOptions_NONE);
-    if(res.type == TokenType_INVALID) res |= ParseNewline(start,end);
-    if(res.type == TokenType_INVALID) res |= ParseVerilogPreprocess(start,end);
-    if(res.type == TokenType_INVALID) res |= ParseComments(start,end);
-    if(res.type == TokenType_INVALID) res |= ParseCString(start,end);
-    if(res.type == TokenType_INVALID) res |= ParseIdentifier(start,end);
-    if(res.type == TokenType_INVALID) res |= ParseSymbols(start,end);
-    if(res.type == TokenType_INVALID) res |= ParseNumber(start,end);
+    if(IsNil(res)) res |= ParseWhitespace(start,end,ParseWhitespaceOptions_NONE);
+    if(IsNil(res)) res |= ParseNewline(start,end);
+    if(IsNil(res)) res |= ParseVerilogPreprocess(start,end);
+    if(IsNil(res)) res |= ParseComments(start,end);
+    if(IsNil(res)) res |= ParseCString(start,end);
+    if(IsNil(res)) res |= ParseIdentifier(start,end);
+    if(IsNil(res)) res |= ParseSymbols(start,end);
+    if(IsNil(res)) res |= ParseNumber(start,end);
     
     return res;
   };
 
   FREE_ARENA(parsing);
-  Parser* p = StartParsing(Tokenizer,content,parsing,ParsingOptions_NONE);
+  Parser* p = StartParsing(Tokenizer,content,parsing,PARSE_Options_NONE);
 
   struct DefineInfo{
     DefineInfo* next;
@@ -1805,7 +1805,7 @@ String V_PreprocessVerilogFile(String content,Array<String> includeFilepaths,Are
 
   Work* workPtr = nullptr;
 
-  auto PeekToken = [&](ParsingOptions opts = {}) -> Token{
+  auto PeekToken = [&](PARSE_Options opts = {}) -> Token{
     Token t = {};
     if(workPtr){
       DefineInfo* define = workPtr->currentDefine;
@@ -1843,7 +1843,7 @@ String V_PreprocessVerilogFile(String content,Array<String> includeFilepaths,Are
     return t;
   };
 
-  auto NextToken = [&](ParsingOptions opts = {}) -> Token{
+  auto NextToken = [&](PARSE_Options opts = {}) -> Token{
     Token t = {};
     if(workPtr){
       DefineInfo* define = workPtr->currentDefine;
@@ -1920,7 +1920,7 @@ String V_PreprocessVerilogFile(String content,Array<String> includeFilepaths,Are
   };
 
   while(!Done()){
-    Token t = NextToken(ParsingOptions_ALLOW_ALL);
+    Token t = NextToken(PARSE_Options_ALLOW_ALL);
     
     // This is the code to process a token.
     // Define only stores tokens (does not process).
@@ -1963,9 +1963,9 @@ String V_PreprocessVerilogFile(String content,Array<String> includeFilepaths,Are
         Array<String> args = {};
         Array<Token> tokens = {};
 
-        Token peek = PeekToken(ParsingOptions_ALLOW_NEWLINE);
+        Token peek = PeekToken(PARSE_Options_ALLOW_NEWLINE);
         if(peek.type == TOK_TYPE('(')){
-          NextToken(ParsingOptions_ALLOW_NEWLINE);
+          NextToken(PARSE_Options_ALLOW_NEWLINE);
 
           auto l = PushList<String>(temp);
           while(!Done()){
@@ -1990,7 +1990,7 @@ String V_PreprocessVerilogFile(String content,Array<String> includeFilepaths,Are
         auto t = PushList<Token>(temp);
         bool ignoreNewline = false;
         while(!Done()){
-          Token token = NextToken(ParsingOptions_ALLOW_NEWLINE | ParsingOptions_ALLOW_NEWLINE);
+          Token token = NextToken(PARSE_Options_ALLOW_NEWLINE | PARSE_Options_ALLOW_NEWLINE);
 
           if(token.type == TOK_TYPE('\\')){
             ignoreNewline = true;

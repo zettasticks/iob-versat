@@ -36,7 +36,7 @@ struct TokenNode{
 String PARSE_PushDebugRepr(Arena* out,Token token);
 
 inline Token& operator|=(Token& lhs,Token rhs){
-  if(lhs.type == TokenType_INVALID){
+  if(lhs.type == TokenType_NIL){
     lhs = rhs;
   }
 
@@ -51,16 +51,16 @@ typedef Token (*TokenizeFunction)(const char* ptr,const char* end);
 
 #define MAX_STORED_TOKENS 4
 
-enum ParsingOptions{
-  ParsingOptions_NONE = 0,
+enum PARSE_Options{
+  PARSE_Options_NONE = 0,
 
-  ParsingOptions_ALLOW_WHITESPACE = (1 << 0),
-  ParsingOptions_ALLOW_COMMENTS   = (1 << 1),
-  ParsingOptions_ALLOW_NEWLINE    = (1 << 2),
+  PARSE_Options_ALLOW_WHITESPACE = (1 << 0),
+  PARSE_Options_ALLOW_COMMENTS   = (1 << 1),
+  PARSE_Options_ALLOW_NEWLINE    = (1 << 2),
 
-  ParsingOptions_ALLOW_ALL = (ParsingOptions_ALLOW_WHITESPACE | ParsingOptions_ALLOW_COMMENTS | ParsingOptions_ALLOW_NEWLINE),
+  PARSE_Options_ALLOW_ALL = (PARSE_Options_ALLOW_WHITESPACE | PARSE_Options_ALLOW_COMMENTS | PARSE_Options_ALLOW_NEWLINE),
 };
-C_STYLE_ENUM(ParsingOptions);
+C_STYLE_ENUM(PARSE_Options);
 
 struct Parser{
   const char* start;
@@ -80,13 +80,13 @@ struct Parser{
   LocationNode* debugLocTail;
 
   // Helpers
-  Token InternalConsumeToken(ParsingOptions opts);
+  Token InternalConsumeToken(PARSE_Options opts);
   void ReportError(String error);
   
   void ReportUnexpectedToken(Token token,BracketList<TokenType> expectedList);
 
-  Token NextToken(ParsingOptions opts = {});
-  Token PeekToken(int lookahead = 0,ParsingOptions opts = {});
+  Token NextToken(PARSE_Options opts = {});
+  Token PeekToken(int lookahead = 0,PARSE_Options opts = {});
 
   void Advance(Token tok);
 
@@ -96,8 +96,8 @@ struct Parser{
   bool IfPeekToken(TokenType type,int lookahead = 0);
   bool IfPeekToken(char singleChar,int lookahead = 0);
   
-  Token ExpectNext(TokenType type,ParsingOptions opts = {});
-  Token ExpectNext(char singleChar,ParsingOptions opts = {});
+  Token ExpectNext(TokenType type,PARSE_Options opts = {});
+  Token ExpectNext(char singleChar,PARSE_Options opts = {});
 
   Token ExpectIdentifier(String expectedContent);
 
@@ -106,12 +106,13 @@ struct Parser{
   bool Done();
 };
 
-Parser* StartParsing(TokenizeFunction tokenizer,String content,Arena* freeArena,ParsingOptions = {});
-Parser* StartParsing(TokenizeFunction tokenizer,void* tokenizerState,String content,Arena* freeArena,ParsingOptions = {});
+Parser* StartParsing(TokenizeFunction tokenizer,String content,Arena* freeArena,PARSE_Options = {});
+Parser* StartParsing(TokenizeFunction tokenizer,void* tokenizerState,String content,Arena* freeArena,PARSE_Options = {});
 
 // ======================================
 // Type
 
+bool IsNil(Token token);
 bool PARSE_IsComment(TokenType in);
 
 String PARSE_GetStringContent(Token stringType);
@@ -127,6 +128,11 @@ enum ParseWhitespaceOptions{
   ParseWhitespaceOptions_DEFAULT = ParseWhitespaceOptions_INCLUDE_NEWLINES
 };
 
+enum PARSE_IdentifierOptions{
+  PARSE_IdentifierOptions_NONE = 0,
+  PARSE_IdentifierOptions_INCLUDE_DASH = (1 << 1) // '-'
+};
+
 bool IsWhitespace(char ch,bool includeNewline);
 
 Token ParseWhitespace(const char* start,const char* end,ParseWhitespaceOptions options = ParseWhitespaceOptions_DEFAULT);
@@ -134,7 +140,7 @@ Token ParseNewline(const char* start,const char* end);
 Token ParseComments(const char* start,const char* end);
 Token ParseSymbols(const char* start,const char* end);
 Token ParseNumber(const char* start,const char* end);
-Token ParseIdentifier(const char* start,const char* end);
+Token ParseIdentifier(const char* start,const char* end,PARSE_IdentifierOptions opts = {});
 Token ParseMultiSymbol(const char* start,const char* end,String format,TokenType result);
 
 Token ParseVerilogPreprocess(const char* start,const char* end);
@@ -155,7 +161,6 @@ Token ParseCString(const char* start,const char* end);
 
 bool PARSE_IsCKeyword(String identifier);
 bool PARSE_IsVerilogKeyword(String identifier);
-
 
 // ======================================
 // Location

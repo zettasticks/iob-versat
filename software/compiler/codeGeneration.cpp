@@ -2154,7 +2154,7 @@ String GEN_OutputHeader(GEN_TopInfo* info,Arena* out){
             
       for(COM_Stmt* stmt = func->stmts; stmt; stmt = stmt->next){
         if(stmt->type == COM_StmtType_ADDR_GEN){
-          String symRepr = SYM_Repr(stmt->asAddr.maxLoopSize,out);
+          String symRepr = SYM_Repr(stmt->asAddr.maxMemoryBitSize,out);
           String maxSize = PushString(temp,"(1 << %.*s)",UN(symRepr));
 
           AddressAccess* access = stmt->asAddr.access.access;

@@ -148,6 +148,7 @@ inline bool Equal(SYM_Expr lhs,SYM_Expr rhs){
 
 SYM_Expr SYM_Var(String name);
 SYM_Expr SYM_Lit(int value);
+SYM_Expr SYM_Parse(String content);
 
 SYM_Expr operator+(SYM_Expr left,SYM_Expr right);
 SYM_Expr& operator+=(SYM_Expr& left,SYM_Expr right);

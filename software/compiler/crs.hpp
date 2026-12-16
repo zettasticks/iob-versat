@@ -1,5 +1,7 @@
 #pragma once
 
+// TODO: Currently empty since we probably do not need a more powerful way of doing CSR, the
+//       current code is fine for now
 #if 0
 
 struct CSR_Builder{

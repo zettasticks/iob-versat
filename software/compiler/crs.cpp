@@ -2,18 +2,6 @@
 
 #if 0
 
-Do we need to make a immediate mode interface to build csrs?
-
-
-Start();
-
-
-
-End();
-
-What do we want the code generation to look like?
-
-
 
 #if 0
 CSR_Builder b;
@@ -21,7 +9,6 @@ CSR_Builder b;
 CSR_Info info = CSR_Terminate(b,out);
 
 Assert(info.valid);
-
 
 VEmitter *m;
 

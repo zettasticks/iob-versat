@@ -1086,6 +1086,28 @@ SYM_Expr SYM_Lit(int value){
   return GetOrAllocateLiteral(value);
 }
 
+// nocheckin: Reorganize
+SYM_Expr ParseSYM_Expr(Parser* parser,int bindingPower = -1);
+SYM_Expr SYM_Parse(String content){
+  FREE_ARENA(parseArena);
+
+  auto tokenizer = [](const char* start,const char* end) -> Token {
+    Token result = {};
+    result |= ParseWhitespace(start,end);
+    result |= ParseComments(start,end);
+    result |= ParseSymbols(start,end);
+    result |= ParseNumber(start,end);
+    result |= ParseIdentifier(start,end);
+
+    return result;
+  };
+  
+  Parser* parser = StartParsing(tokenizer,content,parseArena);
+  SYM_Expr expr = ParseSYM_Expr(parser);
+
+  return expr;
+}
+
 SYM_Expr SYM_Replace(SYM_Expr expr,TrieMap<SYM_Expr,SYM_Expr>* replacements){
   auto Recurse = [replacements](auto Recurse,SYM_Expr top) -> SYM_Expr{
     bool negate = IsNegative(top.node);
@@ -1158,7 +1180,7 @@ SYM_Expr SYM_Replace(SYM_Expr expr,SYM_Expr toReplace,SYM_Expr replacement){
   return res;
 }
 
-SYM_Expr ParseSYM_Expr(Parser* parser,int bindingPower = -1){
+SYM_Expr ParseSYM_Expr(Parser* parser,int bindingPower){
   TEMP_REGION(temp,nullptr);
 
   // Parse unary
@@ -1265,26 +1287,6 @@ SYM_Expr ParseSYM_Expr(Parser* parser,int bindingPower = -1){
   }
  
   return res;
-}
-
-SYM_Expr SYM_Parse(String content){
-  FREE_ARENA(parseArena);
-
-  auto tokenizer = [](const char* start,const char* end) -> Token {
-    Token result = {};
-    result |= ParseWhitespace(start,end);
-    result |= ParseComments(start,end);
-    result |= ParseSymbols(start,end);
-    result |= ParseNumber(start,end);
-    result |= ParseIdentifier(start,end);
-
-    return result;
-  };
-  
-  Parser* parser = StartParsing(tokenizer,content,parseArena);
-  SYM_Expr expr = ParseSYM_Expr(parser);
-
-  return expr;
 }
 
 int TypeToBindingStrength(SYM_Type type){

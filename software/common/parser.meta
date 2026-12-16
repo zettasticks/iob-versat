@@ -1,5 +1,6 @@
 table TokenTable(name,enumVal,customRepr){
-  INVALID                           0     ''
+  NIL                               0     ''
+  INVALID                           ''    ''
   EOF                               ''    ''
   NEWLINE                           ''    ''
   WHITESPACE                        ''    ''

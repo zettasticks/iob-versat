@@ -2,7 +2,6 @@
 
 #include "configurations.hpp"
 #include "declaration.hpp"
-#include "versat.hpp"
 
 #if 0
 struct AccelEdgeIterator{

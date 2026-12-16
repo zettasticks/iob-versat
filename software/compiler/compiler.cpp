@@ -519,7 +519,6 @@ SYM_Expr COM_SymbolicFromExpressionOrNil(COM_Env* env,SP_Node* node){
   SYM_Expr res = Recurse(Recurse,node);
 
   if(invalid){
-    DEBUG_BREAK();
     res = SYM_Nil;
   }
 
@@ -1456,7 +1455,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
               stmt->type = COM_StmtType_ADDR_GEN;
               stmt->asAddr.unitName = unitName + node->asAddr.unitName;
               stmt->asAddr.addrVarName = node->asAddr.addrVarName;
-              stmt->asAddr.maxLoopSize = node->asAddr.maxLoopSize;
+              stmt->asAddr.maxMemoryBitSize = node->asAddr.maxMemoryBitSize;
               stmt->asAddr.access.access = access;
               stmt->asAddr.access.dir = node->asAddr.access.dir;
               stmt->asAddr.access.port = node->asAddr.access.port;
@@ -1691,7 +1690,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
 
             // TODO: Max size does not come from external memory, it must come from one of the address
             //       gen wires.
-            stmt->asAddr.maxLoopSize = HW_GetAddrSize(lhsEnt.decl->externalMemory[0],0);
+            stmt->asAddr.maxMemoryBitSize = HW_GetAddrSize(lhsEnt.decl->externalMemory[0],0);
             stmt->asAddr.access.access = access;
             stmt->asAddr.access.dir = Direction_READ;
             stmt->asAddr.access.inst.type = AddressGenType_READ;
@@ -1710,7 +1709,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
             stmt = PushStruct<COM_Stmt>(out);
             stmt->type = COM_StmtType_ADDR_GEN;
             // TODO: Need to figure this out 
-            stmt->asAddr.maxLoopSize = SYM_32;
+            stmt->asAddr.maxMemoryBitSize = SYM_32;
             stmt->asAddr.unitName = lhsEnt.name;
             stmt->asAddr.addrVarName = {};
             stmt->asAddr.access.access = access;
@@ -1740,7 +1739,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
           // TODO: Need to set current data based on the unit declaration.
           stmt = PushStruct<COM_Stmt>(out);
           stmt->type = COM_StmtType_ADDR_GEN;
-          stmt->asAddr.maxLoopSize = HW_GetAddrSize(rhsEnt.decl->externalMemory[0],0);
+          stmt->asAddr.maxMemoryBitSize = HW_GetAddrSize(rhsEnt.decl->externalMemory[0],0);
           stmt->asAddr.unitName = rhsEnt.name;
           stmt->asAddr.addrVarName = lhsEnt.name;
           stmt->asAddr.access.access = access;
@@ -1769,7 +1768,7 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
           stmt = PushStruct<COM_Stmt>(out);
           stmt->type = COM_StmtType_ADDR_GEN;
           stmt->asAddr.unitName = lhsEnt.name;
-          stmt->asAddr.maxLoopSize = HW_GetAddrSize(lhsEnt.decl->externalMemory[0],0);
+          stmt->asAddr.maxMemoryBitSize = HW_GetAddrSize(lhsEnt.decl->externalMemory[0],0);
           stmt->asAddr.access.access = access;
           stmt->asAddr.access.inst.type = AddressGenType_MEM;
           stmt->asAddr.access.inst.loopsSupported = lhsEnt.decl->supportedAddressGen.loopsSupported;

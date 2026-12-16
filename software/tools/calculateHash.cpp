@@ -64,7 +64,7 @@ int main(int argc,const char* argv[]){
     res |= ParseWhitespace(start,end);
     res |= ParseComments(start,end);
 
-    if(res.type == TokenType_INVALID){
+    if(res.type == TokenType_NIL){
       const char* ptr = start;
       
       ptr += 1;
