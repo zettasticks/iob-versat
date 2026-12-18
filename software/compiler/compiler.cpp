@@ -51,11 +51,13 @@ bool COM_Ent_IsArray(COM_EntType in){
 
 bool COM_Ent_IsExpr(COM_EntType in){
   bool res = (in == COM_EntType_LOOP_VAR ||
+              in == COM_EntType_GEN_VAR ||
               in == COM_EntType_PARAM ||
               in == COM_EntType_ARG_NONE ||
               in == COM_EntType_ARG_FIXED ||
               in == COM_EntType_ARG_DYN ||
-              in == COM_EntType_ARG_BUFFER);
+              in == COM_EntType_ARG_BUFFER ||
+              in == COM_EntType_FUNC_VAR);
 
   return res;
 }
@@ -260,10 +262,14 @@ SYM_Expr COM_SymbolicFromExpressionOrNil(COM_Env* env,SP_Node* node){
         bool found = 1;
         switch(ent.type){
         case COM_EntType_PARAM:{
-          found = 1;
+          res = SYM_Lit(val);
         } break;
         case COM_EntType_GEN_VAR:{
-          found = 1;
+          res = SYM_Lit(val);
+        } break;
+        case COM_EntType_FUNC_VAR:{
+          SP_Node* expr = ent.node;
+          res = COM_SymbolicFromExpressionOrNil(env,expr);
         } break;
         default: found = 0;
         }
@@ -274,8 +280,6 @@ SYM_Expr COM_SymbolicFromExpressionOrNil(COM_Env* env,SP_Node* node){
           //       converted to a var or not. Some entities have values, some entities do not 
           //       have values but can become vars and some entites do not have either.
           res = SYM_Var(top->token.val);
-        } else {
-          res = SYM_Lit(val);
         }
       }
     } break;
@@ -899,7 +903,6 @@ COM_EntPort COM_InstantiateExpression(COM_Env* env,SP_Node* top,Arena* out){
         String type = args->next->token.val;
         FUDeclaration* decl = DECL_GetType(type,{});
 
-        // MARK
         auto b = PushList<SP_Node*>(temp);
         for(SP_Node* child = toReduce; child; child = child->childs){
           *b->PushElem() = child;
@@ -1113,58 +1116,6 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
   // NOTE We always have a stmt group even if function is empty =================
   Assert((stmtGroup && stmtGroup->next == nullptr) || isInherit);
 
-  // Flatten for loops into individual groups ===================================
-  struct Work{
-    Work* next;
-    Work* parent;
-    SP_Node* node;
-  };
-
-  Work start = {.node = stmtGroup};
-
-  Work* head = &start;
-  Work* tail = &start;
-
-  if(isInherit){
-    head = 0;
-  }
-
-  // NOTE: Only contain leaf nodes, loops can be accesssed by following parent node
-  Work* equalHead = 0;
-  Work* equalTail = 0;
-
-  while(head){
-    Work* work = head;
-    LL_PopFront(head,tail,next);
-    SP_Node* node = work->node;
-
-    if(node->type == SP_Type_EQUALITY ||
-       node->type == SP_Type_FUNC_CALL){
-      work->next = 0;
-      LL_Append(equalHead,equalTail,next,work);
-    }
-
-    if(node->type == SP_Type_FOR_LOOP || node->type == SP_Type_GEN_LOOP){
-      SP_Node* stmtList = node->childs->next;
-      Assert(stmtList->type == SP_Type_STMT_LIST);
-
-      Work* newWork = PushStruct<Work>(temp);
-      newWork->parent = work;
-      newWork->node = stmtList;
-      LL_Append(head,tail,next,newWork);
-    }
-
-    if(node->type == SP_Type_STMT_LIST){
-      for(SP_Node* child = node->childs; child; child = child->next){
-        Work* newWork = PushStruct<Work>(temp);
-        newWork->parent = work->parent; // NOTE: We do not preserve SMTM_LIST, only EQUALITY and FOR_LOOP.
-        newWork->node = child;
-        LL_Append(head,tail,next,newWork);
-      }
-    }
-  }
-
-  // Unpack statements ==========================================================
   auto structList = PushList<COM_Struct>(temp);
   auto structElems = PushList<COM_StructElem>(temp);
 
@@ -1213,579 +1164,692 @@ COM_FunctionNode* COM_CompileFunction(COM_Env* env,SP_Node* topNode,String modul
     }
     inheritedFunc.stmts = stmtHead;
   } else {
-    for(Work* work = equalHead; work; work = work->next){
-      // Pack loops =================================================================
-      auto genLoopList = PushList<AddressGenForDef>(temp);
-      auto forLoopList = PushList<AddressGenForDef>(temp);
+    struct Work{
+      Work* next;
+      Work* prev;
+      SP_Node* node;
 
-      for(Work* ptr = work->parent; ptr; ptr = ptr->parent){
-        SP_Node* forLoop = ptr->node;
-        Assert(forLoop->type == SP_Type_FOR_LOOP || 
-               forLoop->type == SP_Type_GEN_LOOP);
+      bool isGenLoop;
+      bool isForLoop;
 
-        Token loopVar = forLoop->token;
+      String loopVariable;
+    
+      // For loop (Sym is calculated from Node at the start of processing since loop bounds can depend on gen values)
+      SP_Node* startNode;
+      SP_Node* endNode;
+      SYM_Expr startSym;
+      SYM_Expr endSym;
+    
+      // Gen loop
+      int genStart;
+      int genEnd;
+      int genCurrentValue;
+    };
 
-        SP_Node* rangeExpr = forLoop->childs;
+    Work *queueHead = 0,*queueTail = 0;
+  
+    Work start = {.node = stmtGroup};
+    FIFO_Push(queueHead,queueTail,next,prev,&start);
+
+    while(queueTail != 0){
+      Work* top = queueTail;
+    
+      SP_Node* node = top->node;
+      if(!node){
+        node = &SP_Node_Nil;
+      }
+
+      // We can always clear these since any for loop will never
+      // be on the top of the FIFO until it needs to be processed
+      // at which point it pushes a new work to the top.
+      top->isGenLoop = 0;
+      top->isForLoop = 0;
+    
+      // End of the list
+      if(IsNil(node)){
+        if(top != &start){
+          COM_PopScope(env);
+        }
+
+        FIFO_Pop(queueHead,queueTail,next,prev);
+        if(queueTail && queueTail->node){
+          queueTail->node = queueTail->node->next;
+          continue;
+        }
+      }
+    
+      if(node->type == SP_Type_STMT_LIST){
+        top->node = node->childs;
+        continue;
+      }
+
+      if(node->type == SP_Type_FOR_LOOP || node->type == SP_Type_GEN_LOOP){
+        // Unpack =====================================================================
+        Token loopVar = node->token;
+
+        SP_Node* rangeExpr = node->childs;
         Assert(rangeExpr->type == SP_Type_RANGE);
 
         SP_Node* start = rangeExpr->childs;
         SP_Node* end = rangeExpr->childs->next;
 
-        AddressGenForDef* loop = {};
-        if(forLoop->type == SP_Type_GEN_LOOP){
-          loop = genLoopList->PushElem();
-        } else {
-          loop = forLoopList->PushElem();
+        COM_EntType loopVarType = COM_EntType_LOOP_VAR;
+        if(node->type == SP_Type_GEN_LOOP){
+          loopVarType = COM_EntType_GEN_VAR;
         }
-            
-        loop->loopVariable = loopVar.val;
-        loop->startNode = start;
-        loop->endNode = end;
-        
-        // Store if params are used in loop expressions ===============================
-        SP_NodeList flattenedStart = SP_Flatten(start,temp);
-        SP_NodeList flattenedEnd = SP_Flatten(end,temp);
-        flattenedStart.tail->next = flattenedEnd.head;
 
-        for(SP_NodeNode* n = flattenedStart.head; n; n = n->next){
-          SP_Node* node = n->node;
-          if(node->type == SP_Type_VAR){
-            String name = node->token.val;
-            for(COM_FuncParam& p : params){
-              if(p.name == name){
-                p.usedOnLoopExpressions = true;
+        top->isGenLoop = (loopVarType == COM_EntType_GEN_VAR);
+        top->isForLoop = (loopVarType == COM_EntType_LOOP_VAR);
+        top->loopVariable = loopVar.val;
+
+        if(top->isForLoop){
+          top->startNode = start;
+          top->endNode = end;
+
+          // Record if function argument is used on loop expression =====================
+          SP_NodeList flattenedStart = SP_Flatten(top->startNode,temp);
+          SP_NodeList flattenedEnd = SP_Flatten(top->endNode,temp);
+          flattenedStart.tail->next = flattenedEnd.head;
+
+          for(SP_NodeNode* n = flattenedStart.head; n; n = n->next){
+            SP_Node* node = n->node;
+            if(node->type == SP_Type_VAR){
+              String name = node->token.val;
+              for(COM_FuncParam& p : params){
+                if(p.name == name){
+                  p.usedOnLoopExpressions = true;
+                }
               }
             }
           }
         }
-      }
-      Array<AddressGenForDef> genLoops = PushArray(temp,genLoopList);
-      Array<AddressGenForDef> forLoops = PushArray(out,forLoopList);
+        if(top->isGenLoop){
+          COM_ConstantResult startVal = COM_ComputeConstantValue(env,start);
+          COM_ConstantResult endVal   = COM_ComputeConstantValue(env,end);
 
-      ReverseInPlace(genLoops);
-      ReverseInPlace(forLoops);
+          top->genStart = startVal.value;
+          top->genEnd = endVal.value;
+          top->genCurrentValue = top->genStart;
+          bool genError = startVal.anyError || endVal.anyError;
+        }
 
-      // Init gen loops =============================================================
-      Array<int> gen      = PushArray<int>(temp,genLoops.size);
-      Array<int> genStart = PushArray<int>(temp,genLoops.size);
-      Array<int> genEnd   = PushArray<int>(temp,genLoops.size);
-      bool genError = 0;
-      for(int i = 0; i <  genLoops.size; i++){
-        AddressGenForDef loop  =  genLoops[i];
-        COM_ConstantResult start = COM_ComputeConstantValue(env,loop.startNode);
-        COM_ConstantResult end   = COM_ComputeConstantValue(env,loop.endNode);
-
-        gen[i]      = start.value;
-        genStart[i] = start.value;
-        genEnd[i]   = end.value;
-        genError   |= start.anyError || end.anyError;
-      }
-
-      int genLoopSize = genLoops.size;
-      if(Empty(gen)){
-        gen = PushArray<int>(temp,1);
-        genStart = PushArray<int>(temp,1);
-        genEnd = PushArray<int>(temp,1);
-
-        gen[0] = 0;
-        genStart[0] = 0;
-        genEnd[0] = 1;
-        genLoopSize = 0;
-      }
-
-      for(; DIM_IsValid(gen,genEnd); DIM_IncrementInPlace(gen,genStart,genEnd)){
+        // Start new scope with loop var ==============================================
         COM_PushScope(env);
-        defer{COM_PopScope(env);};
+        COM_PushEnt(env,loopVar.val,loopVarType);
 
-        // Push gen values ============================================================
-        for(int i = 0; i < genLoopSize; i++){
-          AddressGenForDef loopInfo = genLoops[i];
-          int value = gen[i];
-        
-          COM_Ent* ent = COM_PushEnt(env,loopInfo.loopVariable,COM_EntType_GEN_VAR);
-          ent->currentValue = value;
+        Work* newWork = PushStruct<Work>(temp);
+        newWork->node = top->node->childs->next;
+        FIFO_Push(queueHead,queueTail,next,prev,newWork);
+        continue;
+      }
+
+      if(node->type == SP_Type_FUNC_VAR){
+        Token varName = node->token;
+        SP_Node* expr = node->childs;
+
+        COM_Ent* ent = COM_PushEnt(env,varName,COM_EntType_FUNC_VAR);
+        ent->node = expr;
+      
+        top->node = node->next;
+        continue;
+      }
+
+      if(node->type == SP_Type_EQUALITY || node->type == SP_Type_FUNC_CALL){
+        top->node = node->next;
+      
+        int size = 0;
+        for(Work* ptr = queueTail->prev; ptr; ptr = ptr->prev){
+          size += 1;
         }
 
-        // Push loop variables in entity ==============================================
-        for(AddressGenForDef& loop : forLoops){
-          // TODO: We need to do these calculations in here since the loop expressions might depend on 
-          //       gen values.
-          loop.startSym = COM_SymbolicFromExpressionOrNil(env,loop.startNode);
-          loop.endSym = COM_SymbolicFromExpressionOrNil(env,loop.endNode);
+        int amountOfGenLoops = 0;
 
-          COM_PushEnt(env,loop.loopVariable,COM_EntType_LOOP_VAR);
-        } 
-        
-        SP_Node* equalityOrFunction = work->node;
-        SP_Node* lhsNode = equalityOrFunction->childs;
-        SP_Node* rhsNode = equalityOrFunction->childs->next;
-
-        if(!lhsNode) lhsNode = &SP_Node_Nil;
-        if(!rhsNode) rhsNode = &SP_Node_Nil;
-
-        // Unpack entities ============================================================
-        COM_Ent lhsEnt = COM_ResolveEntity(env,lhsNode,true);
-        COM_Ent rhsEnt = COM_ResolveEntity(env,rhsNode,true);
-        
-        // TODO: We need to be able to convert a lhsNode/rhsNode into an expression while 
-        //       being able to handle error. Right now we assume that we have an expression
-        //       depending on other parts of the rule and the function that converts an 
-        //       expression into a symbolic cannot return an error.
-        SYM_Expr lhsExpr = COM_SymbolicFromExpressionOrNil(env,lhsNode);
-        SYM_Expr rhsExpr = COM_SymbolicFromExpressionOrNil(env,rhsNode);
-
-        bool ignore = false;
-        COM_Stmt* stmt = nullptr;
-
-        // Handle single functions (config and mem) =====================================
-        if(!stmt && lhsEnt.type == COM_EntType_FUNCTION_CALL){
-          String unitName = lhsEnt.name;
-          COM_Function* func = lhsEnt.func;
-
-          if(isMerge){
-            if(mergeDeclarationToActivate && lhsEnt.decl != mergeDeclarationToActivate){
-              COM_ReportError(env,"Trying to configure two different merge types at the same time",lhsNode);
-            }
-          
-            mergeDeclarationToActivate = lhsEnt.decl;
+        Array<Work*> works = PushArray<Work*>(temp,size);
+        int index = 0;
+        for(Work* ptr = queueTail->prev; ptr; ptr = ptr->prev){
+          if(!ptr->isForLoop && !ptr->isGenLoop){
+            Assert(false);
           }
+          works[index++] = ptr;
 
-          // We handle stmt creating in here automatically
-          ignore = 1;
-
-          // Map arg to parameter =======================================================
-          TrieMap<String,SYM_Expr>* paramToArg = PushTrieMap<String,SYM_Expr>(temp);
-
-          int size = 0;
-          for(SP_Node* ptr = lhsEnt.node; ptr; ptr = ptr->next){
-            size += 1;
-          }
-          Array<SP_Node*> args = PushArray<SP_Node*>(temp,size);
-          int index = 0;
-          for(SP_Node* ptr = lhsEnt.node; ptr; ptr = ptr->next){
-            args[index++] = ptr;
-          }        
-
-          for(int i = 0; i < MIN(args.size,func->params.size); i++){
-            COM_FuncParam param = func->params[i];
-            SP_Node* arg = args[i];
-
-            SYM_Expr argAsExpr = COM_SymbolicFromExpressionOrNil(env,arg);
-            paramToArg->Insert(param.name,argAsExpr);
-          }
-
-          if(args.size != func->params.size){
-            // TODO: Better error reporting
-            COM_ReportError(env,SF("Number of arguments does not match function parameter count '%d' args against '%d' parameters (%.*s)",args.size,func->params.size,UN(func->name)),{});
-          }
-            
-          // Need to map the function to our side =======================================
-          for(COM_Stmt* node = func->stmts; node; node = node->next){
-            FULL_SWITCH(node->type){
-            case COM_StmtType_NIL: Assert(false); break;
-            case COM_StmtType_DECLARE: {
-              COM_Stmt* stmt = PushStruct<COM_Stmt>(out);
-              stmt->type = COM_StmtType_DECLARE;
-              stmt->asDeclare.lhsName = node->asDeclare.lhsName;
-              stmt->asDeclare.expr = SYM_Replace(node->asDeclare.expr,paramToArg);
-
-              LL_Append(stmtHead,stmtTail,next,stmt);
-            } break;
-            case COM_StmtType_ASSIGN_VALUE: {
-              COM_Stmt* stmt = PushStruct<COM_Stmt>(out);
-              stmt->type = COM_StmtType_ASSIGN_VALUE;
-              stmt->asAssignValue.lhs = unitName + node->asAssignValue.lhs;
-              stmt->asAssignValue.rhs = stmt->asAssignValue.rhs;
-
-              LL_Append(stmtHead,stmtTail,next,stmt);
-            } break;
-            case COM_StmtType_ASSIGN_EXPR: {
-              COM_Stmt* stmt = PushStruct<COM_Stmt>(out);
-              stmt->type = COM_StmtType_ASSIGN_EXPR;
-              stmt->asAssignExpr.lhs = unitName + node->asAssignExpr.lhs;
-              stmt->asAssignExpr.expr = SYM_Replace(node->asAssignExpr.expr,paramToArg);
-
-              LL_Append(stmtHead,stmtTail,next,stmt);
-            } break;
-            case COM_StmtType_ADDR_GEN:{
-              // Need to propagate usedOn Info ==============================================
-              for(int i = 0; i < func->params.size; i++){
-                COM_FuncParam p = func->params[i];
-
-                SP_Node* arg = &SP_Node_Nil;
-                if(i < args.size){
-                  arg = args[i];
-                }
-
-                SP_NodeList flattened = SP_Flatten(arg,temp);
-                for(SP_NodeNode* node = flattened.head; node; node = node->next){
-                  SP_Node* n = node->node;
-                
-                  if(n->type == SP_Type_VAR){
-                    String name = n->token.val;
-                    for(COM_FuncParam& param : params){
-                      if(param.name == name){
-                        param.usedOnLoopExpressions   = p.usedOnLoopExpressions;
-                        param.usedOnExtraComputations = p.usedOnExtraComputations;
-                      }
-                    }
-                  }
-                }
-              }
-
-              // Compute true loops =========================================================
-              int trueLoopSize = forLoops.size + node->asAddr.accessLoops.size;
-              Array<AddressGenForDef> trueLoops = PushArray<AddressGenForDef>(out,trueLoopSize);
-              int index = 0;
-              for(int i = 0; i < forLoops.size; i++){
-                trueLoops[index++] = forLoops[i];
-              }
-              for(int i = 0; i < node->asAddr.accessLoops.size; i++){
-                trueLoops[index].startSym = SYM_Replace(node->asAddr.accessLoops[i].startSym,paramToArg);
-                trueLoops[index].endSym = SYM_Replace(node->asAddr.accessLoops[i].endSym,paramToArg);
-                // TODO: Need to check what happens in here (var collision and stuff)
-                trueLoops[index].loopVariable = node->asAddr.accessLoops[i].loopVariable;
-                index += 1;
-              }
-
-              SYM_Expr trueExpr = SYM_Replace(node->asAddr.accessExpr,paramToArg);
-              AddressAccess* access = CompileAddressGen(trueLoops,trueExpr);
-
-              COM_Stmt* stmt = PushStruct<COM_Stmt>(out);
-              stmt->type = COM_StmtType_ADDR_GEN;
-              stmt->asAddr.unitName = unitName + node->asAddr.unitName;
-              stmt->asAddr.addrVarName = node->asAddr.addrVarName;
-              stmt->asAddr.maxMemoryBitSize = node->asAddr.maxMemoryBitSize;
-              stmt->asAddr.access.access = access;
-              stmt->asAddr.access.dir = node->asAddr.access.dir;
-              stmt->asAddr.access.port = node->asAddr.access.port;
-              stmt->asAddr.access.inst = node->asAddr.access.inst;
-
-              stmt->asAddr.accessExpr = node->asAddr.accessExpr;
-              stmt->asAddr.accessLoops = trueLoops;
-
-              LL_Append(stmtHead,stmtTail,next,stmt);
-            } break;
-            case COM_StmtType_MEM_COPY:{
-              COM_Stmt* stmt = PushStruct<COM_Stmt>(out);
-              stmt->type = COM_StmtType_MEM_COPY;
-
-              if(isMerge){
-                stmt->asMem.unitAddressName = node->asMem.unitAddressName;
-              } else {
-                stmt->asMem.unitAddressName = PushString(out,"%.*s_%.*s",UN(unitName),UN(node->asMem.unitAddressName));
-              }
-
-              int addrIndex = -1;
-              for(int i = 0; i < func->params.size; i++){
-                COM_FuncParam p = func->params[i];
-                if(p.name == node->asMem.addrVarName){
-                  addrIndex = i;
-                  break;
-                }
-              }
-              Assert(addrIndex != -1 && "This cannot fail, means that stmt data is not synced with func data");
-
-              SP_Node* arg = args[addrIndex];
-              SYM_Expr expr = COM_SymbolicFromExpressionOrNil(env,arg);
-            
-              stmt->asMem.addrVarName = SYM_Repr(expr,out);
-              stmt->asMem.sizeExpr = SYM_Replace(node->asMem.sizeExpr,paramToArg);
-              stmt->asMem.dir = node->asMem.dir;
-              LL_Append(stmtHead,stmtTail,next,stmt);
-            } break;
-            }
+          if(ptr->isGenLoop){
+            amountOfGenLoops += 1;
           }
         }
-
-        // Handle state ===============================================================
-        if(!stmt && isState && rhsEnt.type == COM_EntType_VAR_WITH_STATE){
-          String name = lhsNode->token.val;
-
-          COM_StructElem* elem = structElems->PushElem();
-          elem->typeName = "iptr";
-          elem->name = PushString(out,name);
-
-          // TODO: Need to unpack the rhs as well.
-          stmt = PushStruct<COM_Stmt>(out);
-          stmt->type = COM_StmtType_ASSIGN_VALUE;
-          stmt->asAssignValue.lhs = name;
-          stmt->asAssignValue.rhs = rhsEnt.name + rhsEnt.wireOrStateName;
-        }
-
-        if(!stmt && isState && rhsEnt.type == COM_EntType_STATE_ACCESS){
-          String name = lhsNode->token.val;
-
-          COM_StructElem* elem = structElems->PushElem();
-          elem->typeName = "iptr";
-          elem->name = PushString(out,name);
-
-          COM_Stmt* foundStmt = 0;
-          for(COM_Stmt* stmt = rhsEnt.func->stmts; stmt; stmt = stmt->next){
-            if(stmt->asAssignValue.lhs.node->name == rhsEnt.wireOrStateName){
-              foundStmt = stmt;
+        ReverseInPlace(works);
+      
+        // Check if gen dims exist (a loop of zero should not fire) ===================
+        bool positiveGenExists = 1;
+        for(Work* w : works){
+          if(w->isGenLoop){
+            if(w->genStart >= w->genEnd){
+              positiveGenExists = 0;
               break;
             }
           }
-
-          if(!foundStmt){
-            // TODO: Better error reporting
-            COM_ReportError(env,"Did not find name on state structure",rhsNode);
-          }
-
-
-          if(foundStmt){
-            // TODO: Need to unpack the rhs as well.
-            stmt = PushStruct<COM_Stmt>(out);
-            stmt->type = foundStmt->type;
-
-            if(stmt->type == COM_StmtType_ASSIGN_VALUE){
-              stmt->asAssignValue.lhs = name;
-              stmt->asAssignValue.rhs = rhsEnt.name + foundStmt->asAssignValue.rhs;
-            }
-            if(stmt->type == COM_StmtType_ASSIGN_EXPR){
-              stmt->asAssignExpr.lhs = name;
-              stmt->asAssignExpr.expr = foundStmt->asAssignExpr.expr;
-            }
-          }
         }
 
-        if(!stmt && isState && !IsNil(rhsExpr)){
-          String name = lhsNode->token.val;
-          SYM_Expr asExpr = rhsExpr;
+        // Iterate dims
+        if(positiveGenExists || amountOfGenLoops == 0){
 
-          COM_StructElem* elem = structElems->PushElem();
-          elem->typeName = "iptr";
-          elem->name = PushString(out,name);
+          bool didIncrementGen = 0;
+          do{
 
-          stmt = PushStruct<COM_Stmt>(out);
-          stmt->type = COM_StmtType_ASSIGN_EXPR;
-          stmt->asAssignExpr.lhs = name;
-          stmt->asAssignExpr.expr = asExpr;
-        }
+            // Update loop values and boundaries ==========================================
+            auto forLoopList = PushList<AddressGenForDef>(temp);
+            for(Work* ptr : works){
+              if(ptr->isGenLoop){
+                COM_Ent* genVar = COM_GetExistingEnt(env,ptr->loopVariable);
+                genVar->currentValue = ptr->genCurrentValue;
+              }
 
-        // The equivalent to function call for state ==================================
-        if(!stmt && isState && rhsEnt.type == COM_EntType_FUNCTION){
-          if(rhsEnt.func->type != COM_FunctionType_STATE){
-            COM_ReportError(env,"Function is not state type");
-          }
+              // NOTE: This needs to be in here since gen vars can appear inside loop bound =
+              if(ptr->isForLoop){
+                ptr->startSym = COM_SymbolicFromExpressionOrNil(env,ptr->startNode);
+                ptr->endSym = COM_SymbolicFromExpressionOrNil(env,ptr->endNode);
 
-          String name = lhsNode->token.val;
-          COM_Function* func = rhsEnt.func;
+                AddressGenForDef* loop = forLoopList->PushElem();
+                loop->loopVariable = ptr->loopVariable;
+                loop->startNode = ptr->startNode;
+                loop->endNode = ptr->endNode;
+                loop->startSym = ptr->startSym;
+                loop->endSym = ptr->endSym;
+              }
+            }
+            Array<AddressGenForDef> forLoops = PushArray(out,forLoopList);
+         
+            SP_Node* equalityOrFunction = node;
+            SP_Node* lhsNode = equalityOrFunction->childs;
+            SP_Node* rhsNode = equalityOrFunction->childs ? equalityOrFunction->childs->next : 0;
 
-          ignore = 1;
+            if(!lhsNode) lhsNode = &SP_Node_Nil;
+            if(!rhsNode) rhsNode = &SP_Node_Nil;
 
-          for(COM_Struct structDef : func->structs){
-            COM_Struct* alreadyExists = 0;
-            for(SingleLink<COM_Struct>* ptr = structList->head; ptr; ptr = ptr->next){
-              COM_Struct* elem = &ptr->elem;
-              if(elem->name == structDef.name){
-                alreadyExists = elem;
+            // Unpack entities ============================================================
+            COM_Ent lhsEnt = COM_ResolveEntity(env,lhsNode,true);
+            COM_Ent rhsEnt = COM_ResolveEntity(env,rhsNode,true);
+        
+            // TODO: We need to be able to convert a lhsNode/rhsNode into an expression while 
+            //       being able to handle error. Right now we assume that we have an expression
+            //       depending on other parts of the rule and the function that converts an 
+            //       expression into a symbolic cannot return an error.
+            SYM_Expr lhsExpr = COM_SymbolicFromExpressionOrNil(env,lhsNode);
+            SYM_Expr rhsExpr = COM_SymbolicFromExpressionOrNil(env,rhsNode);
+
+            bool ignore = false;
+            COM_Stmt* stmt = nullptr;
+
+            // Handle single functions (config and mem) =====================================
+            if(!stmt && lhsEnt.type == COM_EntType_FUNCTION_CALL){
+              String unitName = lhsEnt.name;
+              COM_Function* func = lhsEnt.func;
+
+              if(isMerge){
+                if(mergeDeclarationToActivate && lhsEnt.decl != mergeDeclarationToActivate){
+                  COM_ReportError(env,"Trying to configure two different merge types at the same time",lhsNode);
+                }
+          
+                mergeDeclarationToActivate = lhsEnt.decl;
+              }
+
+              // We handle stmt creating in here automatically
+              ignore = 1;
+
+              // Map arg to parameter =======================================================
+              TrieMap<String,SYM_Expr>* paramToArg = PushTrieMap<String,SYM_Expr>(temp);
+
+              int size = 0;
+              for(SP_Node* ptr = lhsEnt.node; ptr; ptr = ptr->next){
+                size += 1;
+              }
+              Array<SP_Node*> args = PushArray<SP_Node*>(temp,size);
+              int index = 0;
+              for(SP_Node* ptr = lhsEnt.node; ptr; ptr = ptr->next){
+                args[index++] = ptr;
+              }        
+
+              for(int i = 0; i < MIN(args.size,func->params.size); i++){
+                COM_FuncParam param = func->params[i];
+                SP_Node* arg = args[i];
+
+                SYM_Expr argAsExpr = COM_SymbolicFromExpressionOrNil(env,arg);
+                paramToArg->Insert(param.name,argAsExpr);
+              }
+
+              if(args.size != func->params.size){
+                // TODO: Better error reporting
+                COM_ReportError(env,SF("Number of arguments does not match function parameter count '%d' args against '%d' parameters (%.*s)",args.size,func->params.size,UN(func->name)),{});
+              }
+            
+              // Need to map the function to our side =======================================
+              for(COM_Stmt* node = func->stmts; node; node = node->next){
+                FULL_SWITCH(node->type){
+                case COM_StmtType_NIL: Assert(false); break;
+                case COM_StmtType_DECLARE: {
+                  COM_Stmt* stmt = PushStruct<COM_Stmt>(out);
+                  stmt->type = COM_StmtType_DECLARE;
+                  stmt->asDeclare.lhsName = node->asDeclare.lhsName;
+                  stmt->asDeclare.expr = SYM_Replace(node->asDeclare.expr,paramToArg);
+
+                  LL_Append(stmtHead,stmtTail,next,stmt);
+                } break;
+                case COM_StmtType_ASSIGN_VALUE: {
+                  COM_Stmt* stmt = PushStruct<COM_Stmt>(out);
+                  stmt->type = COM_StmtType_ASSIGN_VALUE;
+                  stmt->asAssignValue.lhs = unitName + node->asAssignValue.lhs;
+                  stmt->asAssignValue.rhs = stmt->asAssignValue.rhs;
+
+                  LL_Append(stmtHead,stmtTail,next,stmt);
+                } break;
+                case COM_StmtType_ASSIGN_EXPR: {
+                  COM_Stmt* stmt = PushStruct<COM_Stmt>(out);
+                  stmt->type = COM_StmtType_ASSIGN_EXPR;
+                  stmt->asAssignExpr.lhs = unitName + node->asAssignExpr.lhs;
+                  stmt->asAssignExpr.expr = SYM_Replace(node->asAssignExpr.expr,paramToArg);
+
+                  LL_Append(stmtHead,stmtTail,next,stmt);
+                } break;
+                case COM_StmtType_ADDR_GEN:{
+                  // Need to propagate usedOn Info ==============================================
+                  for(int i = 0; i < func->params.size; i++){
+                    COM_FuncParam p = func->params[i];
+
+                    SP_Node* arg = &SP_Node_Nil;
+                    if(i < args.size){
+                      arg = args[i];
+                    }
+
+                    SP_NodeList flattened = SP_Flatten(arg,temp);
+                    for(SP_NodeNode* node = flattened.head; node; node = node->next){
+                      SP_Node* n = node->node;
+                
+                      if(n->type == SP_Type_VAR){
+                        String name = n->token.val;
+                        for(COM_FuncParam& param : params){
+                          if(param.name == name){
+                            param.usedOnLoopExpressions   = p.usedOnLoopExpressions;
+                            param.usedOnExtraComputations = p.usedOnExtraComputations;
+                          }
+                        }
+                      }
+                    }
+                  }
+
+                  // Compute true loops =========================================================
+                  int trueLoopSize = forLoops.size + node->asAddr.accessLoops.size;
+                  Array<AddressGenForDef> trueLoops = PushArray<AddressGenForDef>(out,trueLoopSize);
+                  int index = 0;
+                  for(int i = 0; i < forLoops.size; i++){
+                    trueLoops[index++] = forLoops[i];
+                  }
+                  for(int i = 0; i < node->asAddr.accessLoops.size; i++){
+                    trueLoops[index].startSym = SYM_Replace(node->asAddr.accessLoops[i].startSym,paramToArg);
+                    trueLoops[index].endSym = SYM_Replace(node->asAddr.accessLoops[i].endSym,paramToArg);
+                    // TODO: Need to check what happens in here (var collision and stuff)
+                    trueLoops[index].loopVariable = node->asAddr.accessLoops[i].loopVariable;
+                    index += 1;
+                  }
+
+                  SYM_Expr trueExpr = SYM_Replace(node->asAddr.accessExpr,paramToArg);
+                  AddressAccess* access = CompileAddressGen(trueLoops,trueExpr);
+
+                  COM_Stmt* stmt = PushStruct<COM_Stmt>(out);
+                  stmt->type = COM_StmtType_ADDR_GEN;
+                  stmt->asAddr.unitName = unitName + node->asAddr.unitName;
+                  stmt->asAddr.addrVarName = node->asAddr.addrVarName;
+                  stmt->asAddr.maxMemoryBitSize = node->asAddr.maxMemoryBitSize;
+                  stmt->asAddr.access.access = access;
+                  stmt->asAddr.access.dir = node->asAddr.access.dir;
+                  stmt->asAddr.access.port = node->asAddr.access.port;
+                  stmt->asAddr.access.inst = node->asAddr.access.inst;
+
+                  stmt->asAddr.accessExpr = node->asAddr.accessExpr;
+                  stmt->asAddr.accessLoops = trueLoops;
+
+                  LL_Append(stmtHead,stmtTail,next,stmt);
+                } break;
+                case COM_StmtType_MEM_COPY:{
+                  COM_Stmt* stmt = PushStruct<COM_Stmt>(out);
+                  stmt->type = COM_StmtType_MEM_COPY;
+
+                  if(isMerge){
+                    stmt->asMem.unitAddressName = node->asMem.unitAddressName;
+                  } else {
+                    stmt->asMem.unitAddressName = PushString(out,"%.*s_%.*s",UN(unitName),UN(node->asMem.unitAddressName));
+                  }
+
+                  int addrIndex = -1;
+                  for(int i = 0; i < func->params.size; i++){
+                    COM_FuncParam p = func->params[i];
+                    if(p.name == node->asMem.addrVarName){
+                      addrIndex = i;
+                      break;
+                    }
+                  }
+                  Assert(addrIndex != -1 && "This cannot fail, means that stmt data is not synced with func data");
+
+                  SP_Node* arg = args[addrIndex];
+                  SYM_Expr expr = COM_SymbolicFromExpressionOrNil(env,arg);
+            
+                  stmt->asMem.addrVarName = SYM_Repr(expr,out);
+                  stmt->asMem.sizeExpr = SYM_Replace(node->asMem.sizeExpr,paramToArg);
+                  stmt->asMem.dir = node->asMem.dir;
+                  LL_Append(stmtHead,stmtTail,next,stmt);
+                } break;
+              }
               }
             }
 
-            if(!alreadyExists){
-              COM_Struct* newStruct = structList->PushElem();
-              *newStruct = structDef;
-            }
-          }
+            // Handle state ===============================================================
+            if(!stmt && isState && rhsEnt.type == COM_EntType_VAR_WITH_STATE){
+              String name = lhsNode->token.val;
 
-          for(COM_Stmt* s = func->stmts; s; s = s->next){
-            stmt = PushStruct<COM_Stmt>(out);
-            stmt->type = s->type;
+              COM_StructElem* elem = structElems->PushElem();
+              elem->typeName = "iptr";
+              elem->name = PushString(out,name);
 
-            if(stmt->type == COM_StmtType_ASSIGN_VALUE){
-              stmt->asAssignValue.lhs = name + s->asAssignValue.lhs;
-              stmt->asAssignValue.rhs = rhsEnt.name + s->asAssignValue.rhs;
-            }
-            if(stmt->type == COM_StmtType_ASSIGN_EXPR){
-              stmt->asAssignExpr.lhs = name + s->asAssignExpr.lhs;
-              stmt->asAssignExpr.expr = s->asAssignExpr.expr;
+              // TODO: Need to unpack the rhs as well.
+              stmt = PushStruct<COM_Stmt>(out);
+              stmt->type = COM_StmtType_ASSIGN_VALUE;
+              stmt->asAssignValue.lhs = name;
+              stmt->asAssignValue.rhs = rhsEnt.name + rhsEnt.wireOrStateName;
             }
 
-            LL_Append(stmtHead,stmtTail,next,stmt);
-          }
+            if(!stmt && isState && rhsEnt.type == COM_EntType_STATE_ACCESS){
+              String name = lhsNode->token.val;
+
+              COM_StructElem* elem = structElems->PushElem();
+              elem->typeName = "iptr";
+              elem->name = PushString(out,name);
+
+              COM_Stmt* foundStmt = 0;
+              for(COM_Stmt* stmt = rhsEnt.func->stmts; stmt; stmt = stmt->next){
+                if(stmt->asAssignValue.lhs.node->name == rhsEnt.wireOrStateName){
+                  foundStmt = stmt;
+                  break;
+                }
+              }
+
+              if(!foundStmt){
+                // TODO: Better error reporting
+                COM_ReportError(env,"Did not find name on state structure",rhsNode);
+              }
+
+
+              if(foundStmt){
+                // TODO: Need to unpack the rhs as well.
+                stmt = PushStruct<COM_Stmt>(out);
+                stmt->type = foundStmt->type;
+
+                if(stmt->type == COM_StmtType_ASSIGN_VALUE){
+                  stmt->asAssignValue.lhs = name;
+                  stmt->asAssignValue.rhs = rhsEnt.name + foundStmt->asAssignValue.rhs;
+                }
+                if(stmt->type == COM_StmtType_ASSIGN_EXPR){
+                  stmt->asAssignExpr.lhs = name;
+                  stmt->asAssignExpr.expr = foundStmt->asAssignExpr.expr;
+                }
+              }
+            }
+
+            if(!stmt && isState && !IsNil(rhsExpr)){
+              String name = lhsNode->token.val;
+              SYM_Expr asExpr = rhsExpr;
+
+              COM_StructElem* elem = structElems->PushElem();
+              elem->typeName = "iptr";
+              elem->name = PushString(out,name);
+
+              stmt = PushStruct<COM_Stmt>(out);
+              stmt->type = COM_StmtType_ASSIGN_EXPR;
+              stmt->asAssignExpr.lhs = name;
+              stmt->asAssignExpr.expr = asExpr;
+            }
+
+            // The equivalent to function call for state ==================================
+            if(!stmt && isState && rhsEnt.type == COM_EntType_FUNCTION){
+              if(rhsEnt.func->type != COM_FunctionType_STATE){
+                COM_ReportError(env,"Function is not state type");
+              }
+
+              String name = lhsNode->token.val;
+              COM_Function* func = rhsEnt.func;
+
+              ignore = 1;
+
+              for(COM_Struct structDef : func->structs){
+                COM_Struct* alreadyExists = 0;
+                for(SingleLink<COM_Struct>* ptr = structList->head; ptr; ptr = ptr->next){
+                  COM_Struct* elem = &ptr->elem;
+                  if(elem->name == structDef.name){
+                    alreadyExists = elem;
+                  }
+                }
+
+                if(!alreadyExists){
+                  COM_Struct* newStruct = structList->PushElem();
+                  *newStruct = structDef;
+                }
+              }
+
+              for(COM_Stmt* s = func->stmts; s; s = s->next){
+                stmt = PushStruct<COM_Stmt>(out);
+                stmt->type = s->type;
+
+                if(stmt->type == COM_StmtType_ASSIGN_VALUE){
+                  stmt->asAssignValue.lhs = name + s->asAssignValue.lhs;
+                  stmt->asAssignValue.rhs = rhsEnt.name + s->asAssignValue.rhs;
+                }
+                if(stmt->type == COM_StmtType_ASSIGN_EXPR){
+                  stmt->asAssignExpr.lhs = name + s->asAssignExpr.lhs;
+                  stmt->asAssignExpr.expr = s->asAssignExpr.expr;
+                }
+
+                LL_Append(stmtHead,stmtTail,next,stmt);
+              }
           
-          COM_StructElem* elem = structElems->PushElem();
-          elem->typeName = PushString(out,"%.*s_%.*s_Struct",UN(rhsEnt.decl->name),UN(func->name));
-          elem->name = PushString(out,name);
-        }
+              COM_StructElem* elem = structElems->PushElem();
+              elem->typeName = PushString(out,"%.*s_%.*s_Struct",UN(rhsEnt.decl->name),UN(func->name));
+              elem->name = PushString(out,name);
+            }
 
-        if(!stmt && isState && lhsNode->type != SP_Type_VAR){
-          COM_ReportError(env,"LHS of state function must be a simple name",lhsNode);
-        }
+            if(!stmt && isState && lhsNode->type != SP_Type_VAR){
+              COM_ReportError(env,"LHS of state function must be a simple name",lhsNode);
+            }
 
-        if(!stmt && !ignore && isState){
-          COM_ReportError(env,"RHS of state function must be a state wire or a state struct",rhsNode);
-        }
+            if(!stmt && !ignore && isState){
+              COM_ReportError(env,"RHS of state function must be a state wire or a state struct",rhsNode);
+            }
 
-        // Handle mem =================================================================
-        if(!stmt && isMem && (lhsEnt.leftoverRange || rhsEnt.leftoverRange)){
-          if(lhsEnt.type != COM_EntType_MODULE_UNIT &&
-             rhsEnt.type != COM_EntType_MODULE_UNIT){
-            COM_ReportError(env,"Either lhs or rhs needs to be a unit",topNode);
-            ignore = 1;
-          }
-          if(forLoops.size > 1){
-            COM_ReportError(env,"We do not support more than one loop for memory transfers",topNode);
-            ignore = 1;
-          }
+            // Handle mem =================================================================
+            if(!stmt && isMem && (lhsEnt.leftoverRange || rhsEnt.leftoverRange)){
+              if(lhsEnt.type != COM_EntType_MODULE_UNIT &&
+                 rhsEnt.type != COM_EntType_MODULE_UNIT){
+                COM_ReportError(env,"Either lhs or rhs needs to be a unit",topNode);
+                ignore = 1;
+              }
+              if(forLoops.size > 1){
+                COM_ReportError(env,"We do not support more than one loop for memory transfers",topNode);
+                ignore = 1;
+              }
 
-          SYM_Expr expr = SYM_1;
-          if(forLoops.size == 1){
-            SYM_Expr start = forLoops[0].startSym;
-            SYM_Expr end = forLoops[0].endSym;
+              SYM_Expr expr = SYM_1;
+              if(forLoops.size == 1){
+                SYM_Expr start = forLoops[0].startSym;
+                SYM_Expr end = forLoops[0].endSym;
 
-            expr = end - start;
-          }
+                expr = end - start;
+              }
 
-          String unitName = {};
-          String addrName = {};
-          Direction dir = {};
-          if(lhsEnt.type == COM_EntType_MODULE_UNIT){
-            dir = Direction_READ;
-            unitName = PushString(out,"%.*s_addr",UN(lhsEnt.name));
-            addrName = rhsEnt.name;
-          }
-          if(rhsEnt.type == COM_EntType_MODULE_UNIT){
-            dir = Direction_WRITE;
-            unitName = PushString(out,"%.*s_addr",UN(rhsEnt.name));
-            addrName = lhsEnt.name;
-          }
+              String unitName = {};
+              String addrName = {};
+              Direction dir = {};
+              if(lhsEnt.type == COM_EntType_MODULE_UNIT){
+                dir = Direction_READ;
+                unitName = PushString(out,"%.*s_addr",UN(lhsEnt.name));
+                addrName = rhsEnt.name;
+              }
+              if(rhsEnt.type == COM_EntType_MODULE_UNIT){
+                dir = Direction_WRITE;
+                unitName = PushString(out,"%.*s_addr",UN(rhsEnt.name));
+                addrName = lhsEnt.name;
+              }
 
-          stmt = PushStruct<COM_Stmt>(out);
-          stmt->type = COM_StmtType_MEM_COPY;
-          stmt->asMem.unitAddressName = unitName;
-          stmt->asMem.addrVarName = addrName;
-          stmt->asMem.sizeExpr = expr;
-          stmt->asMem.dir = dir;
-        }
+              stmt = PushStruct<COM_Stmt>(out);
+              stmt->type = COM_StmtType_MEM_COPY;
+              stmt->asMem.unitAddressName = unitName;
+              stmt->asMem.addrVarName = addrName;
+              stmt->asMem.sizeExpr = expr;
+              stmt->asMem.dir = dir;
+            }
 
-        if(!stmt && !ignore && isMem){
-          COM_ReportError(env,"Memory operations need a range like expression X[a] = y or x = Y[a]",rhsNode);
-        }
+            if(!stmt && !ignore && isMem){
+              COM_ReportError(env,"Memory operations need a range like expression X[a] = y or x = Y[a]",rhsNode);
+            }
 
-        // Handle config ==============================================================
-        if(!stmt && isConfig && lhsEnt.type == COM_EntType_VAR_WITH_CONFIG){
-          SYM_Expr expr = COM_SymbolicFromExpressionOrNil(env,rhsNode);
+            // Handle config ==============================================================
+            if(!stmt && isConfig && lhsEnt.type == COM_EntType_VAR_WITH_CONFIG){
+              SYM_Expr expr = COM_SymbolicFromExpressionOrNil(env,rhsNode);
 
-          stmt = PushStruct<COM_Stmt>(out);
-          stmt->type = COM_StmtType_ASSIGN_EXPR;
-          stmt->asAssignExpr.lhs = lhsEnt.name + lhsEnt.wireOrStateName;
-          stmt->asAssignExpr.expr = expr;
-        }
+              stmt = PushStruct<COM_Stmt>(out);
+              stmt->type = COM_StmtType_ASSIGN_EXPR;
+              stmt->asAssignExpr.lhs = lhsEnt.name + lhsEnt.wireOrStateName;
+              stmt->asAssignExpr.expr = expr;
+            }
 
-        if(!stmt && isConfig && lhsEnt.type == COM_EntType_MODULE_UNIT){
-          bool isRhsExpr = SP_Type_IsExpr(rhsNode->type);
+            if(!stmt && isConfig && lhsEnt.type == COM_EntType_MODULE_UNIT){
+              bool isRhsExpr = SP_Type_IsExpr(rhsNode->type);
 
-          if(!stmt && rhsEnt.leftoverRange){
-            SYM_Expr expr = COM_SymbolicFromExpressionOrNil(env,rhsEnt.leftoverRange);
-            AddressAccess* access = CompileAddressGen(forLoops,expr);
+              if(!stmt && rhsEnt.leftoverRange){
+                SYM_Expr expr = COM_SymbolicFromExpressionOrNil(env,rhsEnt.leftoverRange);
+                AddressAccess* access = CompileAddressGen(forLoops,expr);
 
-            // TODO: Need to set current data based on the unit declaration.
-            stmt = PushStruct<COM_Stmt>(out);
-            stmt->type = COM_StmtType_ADDR_GEN;
-            stmt->asAddr.unitName = lhsEnt.name;
-            stmt->asAddr.addrVarName = rhsEnt.name;
+                // TODO: Need to set current data based on the unit declaration.
+                stmt = PushStruct<COM_Stmt>(out);
+                stmt->type = COM_StmtType_ADDR_GEN;
+                stmt->asAddr.unitName = lhsEnt.name;
+                stmt->asAddr.addrVarName = rhsEnt.name;
 
-            // TODO: Max size does not come from external memory, it must come from one of the address
-            //       gen wires.
-            stmt->asAddr.maxMemoryBitSize = HW_GetAddrSize(lhsEnt.decl->externalMemory[0],0);
-            stmt->asAddr.access.access = access;
-            stmt->asAddr.access.dir = Direction_READ;
-            stmt->asAddr.access.inst.type = AddressGenType_READ;
-            stmt->asAddr.access.inst.loopsSupported = lhsEnt.decl->supportedAddressGen.loopsSupported;
+                // TODO: Max size does not come from external memory, it must come from one of the address
+                //       gen wires.
+                stmt->asAddr.maxMemoryBitSize = HW_GetAddrSize(lhsEnt.decl->externalMemory[0],0);
+                stmt->asAddr.access.access = access;
+                stmt->asAddr.access.dir = Direction_READ;
+                stmt->asAddr.access.inst.type = AddressGenType_READ;
+                stmt->asAddr.access.inst.loopsSupported = lhsEnt.decl->supportedAddressGen.loopsSupported;
 
-            // TODO: nocheckin: Resolve this
-            stmt->asAddr.accessExpr = expr;
-            stmt->asAddr.accessLoops = forLoops;
-          }
+                // TODO: nocheckin: Resolve this
+                stmt->asAddr.accessExpr = expr;
+                stmt->asAddr.accessLoops = forLoops;
+              }
 
-          if(!stmt && lhsEnt.decl->supportedAddressGen.type == AddressGenType_GEN && isRhsExpr){
-            SYM_Expr expr = COM_SymbolicFromExpressionOrNil(env,rhsNode);
-            AddressAccess* access = CompileAddressGen(forLoops,expr);
+              if(!stmt && lhsEnt.decl->supportedAddressGen.type == AddressGenType_GEN && isRhsExpr){
+                SYM_Expr expr = COM_SymbolicFromExpressionOrNil(env,rhsNode);
+                AddressAccess* access = CompileAddressGen(forLoops,expr);
 
-            // TODO: Need to set current data based on the unit declaration.
-            stmt = PushStruct<COM_Stmt>(out);
-            stmt->type = COM_StmtType_ADDR_GEN;
-            // TODO: Need to figure this out 
-            stmt->asAddr.maxMemoryBitSize = SYM_32;
-            stmt->asAddr.unitName = lhsEnt.name;
-            stmt->asAddr.addrVarName = {};
-            stmt->asAddr.access.access = access;
-            stmt->asAddr.access.inst.type = AddressGenType_GEN;
-            stmt->asAddr.access.inst.loopsSupported = lhsEnt.decl->supportedAddressGen.loopsSupported;
+                // TODO: Need to set current data based on the unit declaration.
+                stmt = PushStruct<COM_Stmt>(out);
+                stmt->type = COM_StmtType_ADDR_GEN;
+                // TODO: Need to figure this out 
+                stmt->asAddr.maxMemoryBitSize = SYM_32;
+                stmt->asAddr.unitName = lhsEnt.name;
+                stmt->asAddr.addrVarName = {};
+                stmt->asAddr.access.access = access;
+                stmt->asAddr.access.inst.type = AddressGenType_GEN;
+                stmt->asAddr.access.inst.loopsSupported = lhsEnt.decl->supportedAddressGen.loopsSupported;
 
-            // TODO: nocheckin: Resolve this
-            stmt->asAddr.accessExpr = expr;
-            stmt->asAddr.accessLoops = forLoops;
-          }
+                // TODO: nocheckin: Resolve this
+                stmt->asAddr.accessExpr = expr;
+                stmt->asAddr.accessLoops = forLoops;
+              }
 
-          if(!stmt){
-            COM_ReportError(env,"Unexpected expression",rhsNode);
-            ignore = 1;
-          }
-        }
+              if(!stmt){
+                COM_ReportError(env,"Unexpected expression",rhsNode);
+                ignore = 1;
+              }
+            }
 
-        if(!stmt && isConfig && lhsEnt.leftoverRange){
-          if(rhsEnt.type != COM_EntType_MODULE_UNIT){
-            COM_ReportError(env,"Expected an unit on the right side",rhsNode);
-            ignore = 1;
-          }
+            if(!stmt && isConfig && lhsEnt.leftoverRange){
+              if(rhsEnt.type != COM_EntType_MODULE_UNIT){
+                COM_ReportError(env,"Expected an unit on the right side",rhsNode);
+                ignore = 1;
+              }
 
-          SYM_Expr expr = COM_SymbolicFromExpressionOrNil(env,lhsEnt.leftoverRange);
-          AddressAccess* access = CompileAddressGen(forLoops,expr);
+              SYM_Expr expr = COM_SymbolicFromExpressionOrNil(env,lhsEnt.leftoverRange);
+              AddressAccess* access = CompileAddressGen(forLoops,expr);
 
-          // TODO: Need to set current data based on the unit declaration.
-          stmt = PushStruct<COM_Stmt>(out);
-          stmt->type = COM_StmtType_ADDR_GEN;
-          stmt->asAddr.maxMemoryBitSize = HW_GetAddrSize(rhsEnt.decl->externalMemory[0],0);
-          stmt->asAddr.unitName = rhsEnt.name;
-          stmt->asAddr.addrVarName = lhsEnt.name;
-          stmt->asAddr.access.access = access;
-          stmt->asAddr.access.dir = Direction_READ;
-          stmt->asAddr.access.inst.type = AddressGenType_READ;
-          stmt->asAddr.access.inst.loopsSupported = rhsEnt.decl->supportedAddressGen.loopsSupported;
+              // TODO: Need to set current data based on the unit declaration.
+              stmt = PushStruct<COM_Stmt>(out);
+              stmt->type = COM_StmtType_ADDR_GEN;
+              stmt->asAddr.maxMemoryBitSize = HW_GetAddrSize(rhsEnt.decl->externalMemory[0],0);
+              stmt->asAddr.unitName = rhsEnt.name;
+              stmt->asAddr.addrVarName = lhsEnt.name;
+              stmt->asAddr.access.access = access;
+              stmt->asAddr.access.dir = Direction_READ;
+              stmt->asAddr.access.inst.type = AddressGenType_READ;
+              stmt->asAddr.access.inst.loopsSupported = rhsEnt.decl->supportedAddressGen.loopsSupported;
 
-          // TODO: nocheckin: Resolve this
-          stmt->asAddr.accessExpr = expr;
-          stmt->asAddr.accessLoops = forLoops;
-        }
+              // TODO: nocheckin: Resolve this
+              stmt->asAddr.accessExpr = expr;
+              stmt->asAddr.accessLoops = forLoops;
+            }
 
-        if(!stmt && isConfig && COM_Ent_IsWire(lhsEnt.type)){
-          SYM_Expr asExpr = COM_SymbolicFromExpressionOrNil(env,rhsNode);
+            if(!stmt && isConfig && COM_Ent_IsWire(lhsEnt.type)){
+              SYM_Expr asExpr = COM_SymbolicFromExpressionOrNil(env,rhsNode);
 
-          stmt = PushStruct<COM_Stmt>(out);
-          stmt->type = COM_StmtType_ASSIGN_EXPR;
-          stmt->asAssignExpr.lhs = lhsEnt.name + lhsEnt.wireOrStateName;
-          stmt->asAssignExpr.expr = asExpr;
-        }
+              stmt = PushStruct<COM_Stmt>(out);
+              stmt->type = COM_StmtType_ASSIGN_EXPR;
+              stmt->asAssignExpr.lhs = lhsEnt.name + lhsEnt.wireOrStateName;
+              stmt->asAssignExpr.expr = asExpr;
+            }
 
-        if(!stmt && isConfig && lhsEnt.type == COM_EntType_VAR_WITH_VIRTUAL_MEM){
-          SYM_Expr expr = COM_SymbolicFromExpressionOrNil(env,rhsNode);
-          AddressAccess* access = CompileAddressGen(forLoops,expr);
+            if(!stmt && isConfig && lhsEnt.type == COM_EntType_VAR_WITH_VIRTUAL_MEM){
+              SYM_Expr expr = COM_SymbolicFromExpressionOrNil(env,rhsNode);
+              AddressAccess* access = CompileAddressGen(forLoops,expr);
         
-          stmt = PushStruct<COM_Stmt>(out);
-          stmt->type = COM_StmtType_ADDR_GEN;
-          stmt->asAddr.unitName = lhsEnt.name;
-          stmt->asAddr.maxMemoryBitSize = HW_GetAddrSize(lhsEnt.decl->externalMemory[0],0);
-          stmt->asAddr.access.access = access;
-          stmt->asAddr.access.inst.type = AddressGenType_MEM;
-          stmt->asAddr.access.inst.loopsSupported = lhsEnt.decl->supportedAddressGen.loopsSupported;
-          stmt->asAddr.access.dir = lhsEnt.dir;
-          stmt->asAddr.access.port = lhsEnt.port;
+              stmt = PushStruct<COM_Stmt>(out);
+              stmt->type = COM_StmtType_ADDR_GEN;
+              stmt->asAddr.unitName = lhsEnt.name;
+              stmt->asAddr.maxMemoryBitSize = HW_GetAddrSize(lhsEnt.decl->externalMemory[0],0);
+              stmt->asAddr.access.access = access;
+              stmt->asAddr.access.inst.type = AddressGenType_MEM;
+              stmt->asAddr.access.inst.loopsSupported = lhsEnt.decl->supportedAddressGen.loopsSupported;
+              stmt->asAddr.access.dir = lhsEnt.dir;
+              stmt->asAddr.access.port = lhsEnt.port;
         
-          // TODO: nocheckin: Resolve this
-          stmt->asAddr.accessExpr = expr;
-          stmt->asAddr.accessLoops = forLoops;
-        }
+              // TODO: nocheckin: Resolve this
+              stmt->asAddr.accessExpr = expr;
+              stmt->asAddr.accessLoops = forLoops;
+            }
 
-        Assert((stmt || ignore) && "Missing some processing");
-        if(stmt && !ignore){
-          LL_Append(stmtHead,stmtTail,next,stmt);
+            Assert((stmt || ignore) && "Missing some processing");
+            if(stmt && !ignore){
+              LL_Append(stmtHead,stmtTail,next,stmt);
+            }
+
+            // Increment gen dims =========================================================
+            didIncrementGen = 0;
+            for(int i = index - 1; i >= 0; i--){
+              Work* w = works[i];
+              if(w->isGenLoop){
+                w->genCurrentValue += 1;
+
+                if(w->genCurrentValue >= w->genEnd){
+                  w->genCurrentValue = w->genStart;
+                  continue;
+                } else {
+                  didIncrementGen = 1;
+                  break;
+                }
+              }
+            }
+          } while(didIncrementGen);
+
         }
-      } // GenLoop
-    }
+      
+        continue;
+      }
+    } // while(queueTail != 0)
   }
 
   // Handle extra computations ==================================================
@@ -2383,6 +2447,16 @@ COM_Ent COM_GetEnt(COM_Env* env,Token name,bool canFail){
   }
   
   return res;
+}
+
+COM_Ent* COM_GetExistingEnt(COM_Env* env,String name){
+  for(COM_EntNode* ptr = env->entHead; ptr; ptr = ptr->next){
+    if(ptr->v.name == name){
+      return &ptr->v;
+    }
+  }
+
+  return &COM_Ent_Nil;
 }
 
 COM_Ent COM_ArrayAccess(COM_Env* env,COM_Ent array,int index){

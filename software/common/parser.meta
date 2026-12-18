@@ -42,6 +42,7 @@ table TokenTable(name,enumVal,customRepr){
   KEYWORD_MEM                       ''    ''
   KEYWORD_GEN                       ''    ''
   KEYWORD_FOR                       ''    ''
+  KEYWORD_VAR                       ''    ''
   KEYWORD_INHERIT                   ''    ''
   VERILOG_DEFINE                    ''    ''
   VERILOG_UNDEF                     ''    ''

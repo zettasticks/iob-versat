@@ -37,6 +37,7 @@ struct SP_NodeList{
 // ======================================
 // Type
 
+bool IsNil(SP_Node* node);
 bool SP_Type_IsLoop(SP_Type in);
 bool SP_Type_IsOperation(SP_Type in);
 

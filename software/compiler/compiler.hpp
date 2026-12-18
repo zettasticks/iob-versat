@@ -214,6 +214,7 @@ enum COM_EntType{
 
   COM_EntType_LOOP_VAR,
   COM_EntType_GEN_VAR,
+  COM_EntType_FUNC_VAR,
   COM_EntType_COMP,
 
   COM_EntType_MERGE_TYPE,
@@ -545,6 +546,8 @@ COM_Ent* COM_PushEnt(COM_Env* env,Token name,COM_EntType type);
 
 COM_Ent  COM_GetEnt(COM_Env* env,String name,bool canFail);
 COM_Ent  COM_GetEnt(COM_Env* env,Token name,bool canFail);
+
+COM_Ent* COM_GetExistingEnt(COM_Env* env,String name);
 
 COM_Ent  COM_ArrayAccess(COM_Env* env,COM_Ent ent,int index);
 

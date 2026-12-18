@@ -43,6 +43,7 @@ table NodeTable(name,isExprType,constantOpCount,varAccess){
   FUNC_CONFIG          0   0   0
   FUNC_STATE           0   0   0
   FUNC_MEM             0   0   0
+  FUNC_VAR             0   0   0
   FUNC_TYPE_BUFFER     0   0   0
   FUNC_TYPE_DYN        0   0   0
   FUNC_TYPE_FIXED      0   0   0

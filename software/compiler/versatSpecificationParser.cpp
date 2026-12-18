@@ -21,6 +21,11 @@ readonly SP_Node SP_Node_Nil = {};
 // ======================================
 // Type
 
+bool IsNil(SP_Node* node){
+  bool res = (node == nullptr || node->type == SP_Type_NIL);
+  return res;
+}
+
 bool SP_Type_IsLoop(SP_Type in){
   bool res = (in == SP_Type_GEN_LOOP ||
               in == SP_Type_FOR_LOOP);
@@ -576,18 +581,25 @@ SP_Node* SP_ParseConfigStatements(Parser* parser,Arena* out){
     if(parser->IfPeekToken('}')){
       break;
     }
-    
-    bool isLoop = false;
+
+    bool found = false;
+    bool isVar = false;
+    bool isFor = false;
     bool isGen = false;
-    if(!isLoop && parser->IfNextToken(TokenType_KEYWORD_GEN)){
-      isLoop = true;
-      isGen = true;
+    if(!found && parser->IfNextToken(TokenType_KEYWORD_GEN)){
+      found = 1;
+      isGen = 1;
     }
-    if(!isLoop && parser->IfNextToken(TokenType_KEYWORD_FOR)){
-      isLoop = true;
+    if(!isFor && parser->IfNextToken(TokenType_KEYWORD_FOR)){
+      found = 1;
+      isFor = 1;
+    }
+    if(!isFor && parser->IfNextToken(TokenType_KEYWORD_VAR)){
+      found = 1;
+      isVar = 1;
     }
 
-    if(isLoop){
+    if(found && (isFor || isGen)){
       Token loopVariable = parser->ExpectNext(TokenType_IDENTIFIER);
 
       // TODO: Not being set, need to figure out how to proceed for this case
@@ -605,8 +617,20 @@ SP_Node* SP_ParseConfigStatements(Parser* parser,Arena* out){
       SP_Node* loopNode = SP_PushNode(out,type,loopVariable,range);
       SP_Append(stmtsHead,stmtsTail,loopNode);
     }
-    
-    if(!isLoop){
+
+    if(found && isVar){
+      Token varName = parser->ExpectNext(TokenType_IDENTIFIER);
+      parser->ExpectNext(TOK_TYPE('='));
+      
+      SP_Node* expr = SP_ParseExpression(parser,out);
+
+      parser->ExpectNext(';');
+      
+      SP_Node* varNode = SP_PushNode(out,SP_Type_FUNC_VAR,varName,expr);
+      SP_Append(stmtsHead,stmtsTail,varNode);
+    }
+
+    if(!found){
       SP_Node* lhs = SP_ParseExpression(parser,out);
 
       SP_Type type = {};
@@ -895,6 +919,7 @@ SP_Node* SP_ParseSpec(String content,Arena* out){
       if(id == "mem")        type = TokenType_KEYWORD_MEM;
       if(id == "gen")        type = TokenType_KEYWORD_GEN;
       if(id == "for")        type = TokenType_KEYWORD_FOR;
+      if(id == "var")        type = TokenType_KEYWORD_VAR;
       if(id == "inherit")    type = TokenType_KEYWORD_INHERIT;
 
       if(type != TokenType_NIL){
@@ -1062,7 +1087,7 @@ SP_Node* SP_ParseSpec(String content,Arena* out){
       printf("%.*s\n",UN(str));
     }
 
-    return nullptr;
+    return &SP_Node_Nil;
   }
 
   SP_Node* top = PushStruct<SP_Node>(out);

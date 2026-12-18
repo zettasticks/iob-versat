@@ -391,6 +391,10 @@ int main(int argc,char* argv[]){
     String content = PushFile(temp,StaticFormat("%.*s",UN(specFilepath)));
     // TODO: Handle file error
     SP_Node* top = SP_ParseSpec(content,perm);
+    if(IsNil(top)){
+      exit(-1);
+    }
+    
     Assert(top->type == SP_Type_TOP);
 
     for(SP_Node* ptr = top->childs; ptr; ptr = ptr->next){
